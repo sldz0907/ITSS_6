@@ -3,15 +3,15 @@ import {
   AlertCircle,
   ArrowLeft,
   BookmarkPlus,
+  FileText,
   Flag,
   MessageCircle,
-  MoreHorizontal,
   Pencil,
   RotateCw,
   Send,
   Trash2,
 } from "lucide-react";
-import { dateLabel, safeUrl, topicById } from "../model.js";
+import { dateLabel, safeUrl } from "../model.js";
 import { topicStubService } from "../mocks/topicStub.js";
 import {
   isPostServiceError,
@@ -31,22 +31,15 @@ import {
 const blankAttachment = { name: "", url: "", source: "" };
 const FEED_PAGE_SIZE = 5;
 
-function PostSkeletonList({ count = 3 }) {
+function PostSkeletonList({ count = 2 }) {
   return (
     <div className="post-loading" role="status" aria-live="polite" aria-label="Đang tải bài viết">
       {Array.from({ length: count }).map((_, index) => (
-        <div key={index} className="post-item post-skeleton-row">
-          <div className="post-row">
-            <div className="post-avatar-col">
-              <span className="skeleton-avatar" />
-            </div>
-            <div className="post-main-col">
-              <div className="skeleton-line short" />
-              <div className="skeleton-line title" />
-              <div className="skeleton-line" />
-              <div className="skeleton-line medium" />
-            </div>
-          </div>
+        <div key={index} className="card post-skeleton">
+          <div className="skeleton-line short" />
+          <div className="skeleton-line title" />
+          <div className="skeleton-line" />
+          <div className="skeleton-line medium" />
         </div>
       ))}
     </div>
@@ -60,7 +53,6 @@ export function PostCard({
   onDelete,
   onSaveToPlan,
   onReport,
-  onShare,
   detail = false,
 }) {
   // Chỉ hiển thị nút sửa/xóa khi người đang đăng nhập là chính tác giả và bài chưa xóa mềm
@@ -80,132 +72,108 @@ export function PostCard({
     initials: (post.author_name || "TV").slice(0, 2).toUpperCase(),
     color: "blue",
   };
-  const topicColor = topicById(post.topic_id)?.color || "blue";
   const displayTitle = post.title?.trim() || (detail ? "" : "Xem chi tiết bài viết");
 
   return (
-    <article className="post-item">
-      <div className="post-row">
-        <div className="post-avatar-col">
-          <Avatar user={authorDisplay} small />
+    <article className="card post">
+      <header className="post-header">
+        <Avatar user={authorDisplay} />
+        <div className="post-author">
+          <strong>{post.author_name || authorDisplay.name}</strong>
+          <small>
+            <TopicLink id={post.topic_id} />
+            <span aria-hidden="true"> · </span>
+            <time dateTime={post.created_at}>{dateLabel(post.created_at)}</time>
+            {isEdited ? (
+              <span className="post-edited-tag"> (Đã chỉnh sửa)</span>
+            ) : null}
+          </small>
         </div>
-
-        <div className="post-main-col">
-          <header className="post-head">
-            <div className="post-meta">
-              <strong>{post.author_name || authorDisplay.name}</strong>
-              <span className={`topic-pill ${topicColor}`}>
-                <TopicLink id={post.topic_id} />
-              </span>
-              <time dateTime={post.created_at}>{dateLabel(post.created_at)}</time>
-              {isEdited ? (
-                <span className="post-edited-tag">(Đã chỉnh sửa)</span>
-              ) : null}
-            </div>
-
-            <details className="post-menu">
-              <summary aria-label="Tùy chọn bài viết">
-                <MoreHorizontal size={18} />
-              </summary>
-              <div>
-                {isOwner ? (
-                  <>
-                    <button
-                      type="button"
-                      onClick={event => {
-                        event.currentTarget.closest("details")?.removeAttribute("open");
-                        onEdit?.(post);
-                      }}
-                    >
-                      <Pencil size={15} /> Sửa bài viết
-                    </button>
-                    <button
-                      type="button"
-                      className="danger-text"
-                      onClick={event => {
-                        event.currentTarget.closest("details")?.removeAttribute("open");
-                        onDelete?.(post);
-                      }}
-                    >
-                      <Trash2 size={15} /> Xóa bài viết
-                    </button>
-                  </>
-                ) : null}
-                {/* Chừa sẵn vị trí nút báo cáo bài viết cho chức năng kiểm duyệt sau này */}
-                <button
-                  type="button"
-                  onClick={event => {
-                    event.currentTarget.closest("details")?.removeAttribute("open");
-                    onReport?.(post);
-                  }}
-                >
-                  <Flag size={15} /> Báo cáo bài viết
-                </button>
-              </div>
-            </details>
-          </header>
-
-          <div className="post-content-block">
-            {post.kind ? (
-              <span className="post-kind-chip">{post.kind}</span>
-            ) : null}
-            {displayTitle ? (
-              <h2>
-                {detail ? (
-                  displayTitle
-                ) : (
-                  <a href={`#post/${post.id}`}>{displayTitle}</a>
-                )}
-              </h2>
-            ) : null}
-            <p className="post-text">{post.content}</p>
-            <Attachment value={post.attachment} />
-          </div>
-
-          {isOwner && detail ? (
-            <div className="post-owner-actions">
+        {isOwner && !detail ? (
+          <details className="post-menu">
+            <summary aria-label="Tùy chọn bài viết">•••</summary>
+            <div>
               <button
                 type="button"
-                className="button secondary"
-                onClick={() => onEdit?.(post)}
+                onClick={event => {
+                  event.currentTarget.closest("details")?.removeAttribute("open");
+                  onEdit?.(post);
+                }}
               >
-                <Pencil size={15} /> Sửa
+                <Pencil size={16} /> Sửa bài viết
               </button>
               <button
                 type="button"
-                className="button danger"
-                onClick={() => onDelete?.(post)}
+                className="danger-text"
+                onClick={event => {
+                  event.currentTarget.closest("details")?.removeAttribute("open");
+                  onDelete?.(post);
+                }}
               >
-                <Trash2 size={15} /> Xóa
+                <Trash2 size={16} /> Xóa bài viết
               </button>
             </div>
-          ) : null}
+          </details>
+        ) : null}
+      </header>
 
-          <footer className="post-action-bar">
-            <a href={`#post/${post.id}`} aria-label="Xem chi tiết và bình luận">
-              <MessageCircle size={18} strokeWidth={1.75} />
-              <span>Bình luận</span>
-            </a>
-            {/* Chừa sẵn nút lưu bài viết để kết nối sang kế hoạch học tập */}
-            <button
-              type="button"
-              onClick={() => onSaveToPlan?.(post)}
-              aria-label="Lưu vào kế hoạch"
-            >
-              <BookmarkPlus size={18} strokeWidth={1.75} />
-              <span>Lưu</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onShare?.(post)}
-              aria-label="Chia sẻ bài viết"
-            >
-              <Send size={17} strokeWidth={1.75} />
-              <span>Chia sẻ</span>
-            </button>
-          </footer>
-        </div>
+      <div className="post-body">
+        <span className={`post-type ${post.kind === "Câu hỏi" ? "question" : ""}`}>
+          {post.kind || "Câu hỏi"}
+        </span>
+        {displayTitle ? (
+          <h2>
+            {detail ? (
+              displayTitle
+            ) : (
+              <a href={`#post/${post.id}`}>{displayTitle}</a>
+            )}
+          </h2>
+        ) : null}
+        <p>{post.content}</p>
+        <Attachment value={post.attachment} />
       </div>
+
+      {isOwner && detail ? (
+        <div className="post-owner-actions">
+          <button
+            type="button"
+            className="button secondary"
+            onClick={() => onEdit?.(post)}
+          >
+            <Pencil size={16} /> Sửa
+          </button>
+          <button
+            type="button"
+            className="button danger"
+            onClick={() => onDelete?.(post)}
+          >
+            <Trash2 size={16} /> Xóa
+          </button>
+        </div>
+      ) : null}
+
+      <div className="post-stats">
+        <span>{post.attachment ? <><FileText size={13} /> Có tài liệu đính kèm</> : "Bài viết cộng đồng"}</span>
+      </div>
+
+      <footer className={`post-actions${detail ? " detail-actions" : ""}`}>
+        {!detail ? (
+          <a href={`#post/${post.id}`}>
+            <MessageCircle size={18} /> Xem chi tiết
+          </a>
+        ) : null}
+        {/* Chừa sẵn nút lưu bài viết để kết nối sang kế hoạch học tập */}
+        <button type="button" onClick={() => onSaveToPlan?.(post)}>
+          <BookmarkPlus size={18} /> Lưu vào kế hoạch
+        </button>
+        {detail ? (
+          // Chừa sẵn vị trí nút báo cáo bài viết cho chức năng kiểm duyệt sau này
+          <button type="button" onClick={() => onReport?.(post)}>
+            <Flag size={17} /> Báo cáo
+          </button>
+        ) : null}
+      </footer>
     </article>
   );
 }
@@ -217,8 +185,6 @@ export function PostFeed({
   onEdit,
   onDelete,
   onSaveToPlan,
-  onReport,
-  onShare,
   emptyTitle = "Chưa có bài viết nào",
   emptyMessage = "Bạn có thể đăng bài mới hoặc khám phá thêm các môn học khác.",
   emptyAction = null,
@@ -315,7 +281,7 @@ export function PostFeed({
 
   if (error && items.length === 0) {
     return (
-      <section className="surface-section stack" role="alert">
+      <section className="card section stack" role="alert">
         <div className="form-error">{error}</div>
         <div>
           <button
@@ -349,13 +315,11 @@ export function PostFeed({
           onEdit={onEdit}
           onDelete={onDelete}
           onSaveToPlan={onSaveToPlan}
-          onReport={onReport}
-          onShare={onShare}
         />
       ))}
 
       {error ? (
-        <div className="surface-section stack" role="alert">
+        <div className="card section stack" role="alert">
           <div className="form-error">{error}</div>
           <div>
             <button
@@ -370,16 +334,14 @@ export function PostFeed({
       ) : null}
 
       {hasMore ? (
-        <div className="feed-footer-action">
-          <button
-            type="button"
-            className="button secondary full"
-            disabled={loadingMore}
-            onClick={handleLoadMore}
-          >
-            {loadingMore ? "Đang tải thêm..." : "Tải thêm bài viết"}
-          </button>
-        </div>
+        <button
+          type="button"
+          className="button secondary full"
+          disabled={loadingMore}
+          onClick={handleLoadMore}
+        >
+          {loadingMore ? "Đang tải thêm..." : "Tải thêm bài viết"}
+        </button>
       ) : null}
     </>
   );
@@ -533,7 +495,7 @@ export function PostEditor({
 
   return (
     <Modal
-      title={isEditing ? "Chỉnh sửa bài viết" : "Thread mới"}
+      title={isEditing ? "Chỉnh sửa bài viết" : "Tạo bài viết mới"}
       onClose={safeClose}
     >
       <form noValidate onSubmit={handleSubmit} className="form-stack">
@@ -541,7 +503,7 @@ export function PostEditor({
           <div className="notice" role="alert">
             <strong>Bạn chưa đăng nhập.</strong>
             <p>
-              Vui lòng đăng nhập (hoặc chọn tài khoản thử nghiệm ở góc dưới phải) để{" "}
+              Vui lòng đăng nhập (hoặc chọn tài khoản thử nghiệm ở thanh phía trên) để{" "}
               {isEditing ? "chỉnh sửa" : "đăng"} bài viết.
             </p>
           </div>
@@ -551,7 +513,7 @@ export function PostEditor({
           </div>
         ) : (
           <div className="person">
-            <Avatar user={currentUser} small />
+            <Avatar user={currentUser} />
             <span>
               <strong>{currentUser.name}</strong>
               <small>Bài viết sẽ hiển thị công khai trong chủ đề đã chọn</small>
@@ -648,7 +610,7 @@ export function PostEditor({
               setContent(event.target.value);
               clearFieldError("content");
             }}
-            placeholder="Bạn đang học được gì? Hãy mô tả rõ vướng mắc hoặc chia sẻ..."
+            placeholder="Mô tả rõ vướng mắc, cách bạn đã thử hoặc kiến thức muốn chia sẻ..."
             aria-invalid={Boolean(fieldErrors.content)}
           />
           {fieldErrors.content ? (
@@ -697,14 +659,14 @@ export function PostEditor({
             className="button"
             disabled={submitting || !currentUser || topicsLoading || Boolean(topicsError)}
           >
-            <Send size={16} />
+            <Send size={17} />
             {submitting
               ? isEditing
                 ? "Đang lưu..."
-                : "Đang đăng..."
+                : "Đang đăng bài..."
               : isEditing
                 ? "Lưu thay đổi"
-                : "Đăng"}
+                : "Đăng bài"}
           </button>
         </div>
       </form>
@@ -720,7 +682,6 @@ export function PostDetailView({
   onDelete,
   onSaveToPlan,
   onReport,
-  onShare,
 }) {
   const [state, setState] = useState({
     loading: true,
@@ -766,11 +727,9 @@ export function PostDetailView({
   if (state.loading) {
     return (
       <>
-        <div className="detail-bar">
-          <a className="back-link" href="#home">
-            <ArrowLeft size={16} /> Về bảng tin
-          </a>
-        </div>
+        <a className="back-link" href="#home">
+          <ArrowLeft size={17} /> Về bảng tin
+        </a>
         <PostSkeletonList count={1} />
       </>
     );
@@ -779,12 +738,10 @@ export function PostDetailView({
   if (state.error) {
     return (
       <>
-        <div className="detail-bar">
-          <a className="back-link" href="#home">
-            <ArrowLeft size={16} /> Về bảng tin
-          </a>
-        </div>
-        <section className="surface-section stack" role="alert">
+        <a className="back-link" href="#home">
+          <ArrowLeft size={17} /> Về bảng tin
+        </a>
+        <section className="card section stack" role="alert">
           <div className="form-error">{state.error}</div>
           <div className="button-row">
             <button
@@ -806,11 +763,9 @@ export function PostDetailView({
   if (state.status === POST_STATUS.DELETED) {
     return (
       <>
-        <div className="detail-bar">
-          <a className="back-link" href="#home">
-            <ArrowLeft size={16} /> Về bảng tin
-          </a>
-        </div>
+        <a className="back-link" href="#home">
+          <ArrowLeft size={17} /> Về bảng tin
+        </a>
         <Empty icon={AlertCircle} title="Bài viết này đã bị xóa">
           <p>
             Bài viết đã được tác giả gỡ bỏ nên nội dung không còn hiển thị công khai.
@@ -826,11 +781,9 @@ export function PostDetailView({
   if (state.status !== POST_STATUS.OK || !state.post) {
     return (
       <>
-        <div className="detail-bar">
-          <a className="back-link" href="#home">
-            <ArrowLeft size={16} /> Về bảng tin
-          </a>
-        </div>
+        <a className="back-link" href="#home">
+          <ArrowLeft size={17} /> Về bảng tin
+        </a>
         <Empty title="Không tìm thấy bài viết">
           <p>Đường dẫn không tồn tại hoặc bài viết không còn khả dụng.</p>
           <a className="button" href="#home">
@@ -845,14 +798,12 @@ export function PostDetailView({
 
   return (
     <>
-      <div className="detail-bar">
-        <a
-          className="back-link"
-          href={post.topic_id ? `#topic/${post.topic_id}` : "#home"}
-        >
-          <ArrowLeft size={16} /> Về bảng tin chủ đề
-        </a>
-      </div>
+      <a
+        className="back-link"
+        href={post.topic_id ? `#topic/${post.topic_id}` : "#home"}
+      >
+        <ArrowLeft size={17} /> Về bảng tin chủ đề
+      </a>
 
       <PostCard
         post={post}
@@ -862,11 +813,10 @@ export function PostDetailView({
         onDelete={onDelete}
         onSaveToPlan={onSaveToPlan}
         onReport={onReport}
-        onShare={onShare}
       />
 
       {/* Chừa sẵn vị trí hiển thị bình luận và danh sách link tài liệu tham khảo cho giai đoạn sau */}
-      <section className="surface-section stack placeholder-section">
+      <section className="card section stack placeholder-slot">
         <h2>Bình luận & Tài liệu tham khảo</h2>
         <p className="muted">
           Khu vực trao đổi bình luận và tổng hợp link tài liệu sẽ được gắn tại đây.

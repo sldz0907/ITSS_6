@@ -1,17 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import {
-  ArrowLeft,
-  BookOpen,
-  Bookmark,
-  Check,
-  Home,
-  ListChecks,
-  Plus,
-  Search,
-  User,
-  Users,
-  X,
-} from "lucide-react";
+import { ArrowRight, BookOpen, Bookmark, Check, ChevronRight, FileText, GraduationCap, Home, ListChecks, MessageCircle, Plus, Search, Users } from "lucide-react";
 import { initialState, loadState, searchable, STORAGE_KEY, TOPICS, topicById, uid } from "./model";
 import { DevAuthBar } from "./mocks/DevAuthBar.jsx";
 import { useAuthStub } from "./mocks/authStub.js";
@@ -32,17 +20,12 @@ function feedUrl(page, id, query) {
   return query ? `${path}?${new URLSearchParams({ q: query })}` : path;
 }
 function Composer({ user, onCreate }) {
-  return (
-    <section className="composer-inline">
-      <Avatar user={user} small />
-      <button type="button" className="composer-prompt" onClick={() => onCreate("Câu hỏi")}>
-        Bạn đang học được gì?
-      </button>
-      <button type="button" className="composer-post-btn" onClick={() => onCreate("Câu hỏi")}>
-        Đăng
-      </button>
-    </section>
-  );
+  return <section className="card composer-card">
+    <div className="composer-top"><Avatar user={user} /><button onClick={() => onCreate("Câu hỏi")}>Bạn đang học được điều gì{user.id ? `, ${user.name}` : ""}?</button></div>
+    <div className="composer-actions"><button onClick={() => onCreate("Câu hỏi")}><MessageCircle size={19} /> Đặt câu hỏi</button>
+      <button onClick={() => onCreate("Tài liệu")}><FileText size={19} /> Chia sẻ tài liệu</button>
+      <button onClick={() => onCreate("Chia sẻ")}><GraduationCap size={20} /> Kinh nghiệm</button></div>
+  </section>;
 }
 export default function App() {
   const { currentUser } = useAuthStub();
@@ -53,11 +36,9 @@ export default function App() {
   const [dialog, setDialog] = useState(null);
   const [toast, setToast] = useState("");
   const [search, setSearch] = useState(route.query);
-  const [searchOpen, setSearchOpen] = useState(Boolean(route.query));
   const [postsVersion, setPostsVersion] = useState(0);
   const [postsSummary, setPostsSummary] = useState([]);
   const main = useRef(null);
-  const searchInputRef = useRef(null);
   const stateRef = useRef(state);
   function notify(text) { setToast(text); }
   function commit(next) {
@@ -80,10 +61,7 @@ export default function App() {
     window.addEventListener("hashchange", navigate); window.addEventListener("storage", sync);
     return () => { window.removeEventListener("hashchange", navigate); window.removeEventListener("storage", sync); };
   }, []);
-  useEffect(() => {
-    setSearch(route.query);
-    if (route.query) setSearchOpen(true);
-  }, [route.query]);
+  useEffect(() => { setSearch(route.query); }, [route.query]);
   useEffect(() => { if (!toast) return; const timer = setTimeout(() => setToast(""), 3500); return () => clearTimeout(timer); }, [toast]);
   useEffect(() => {
     let cancelled = false;
@@ -98,8 +76,6 @@ export default function App() {
   const plan = state.plans.find(item => item.id === route.id);
   const isPlans = ["plan", "plans"].includes(route.page);
   const isFeed = ["home", "topic", "saved"].includes(route.page);
-  const isMainFeedTabs = route.page === "home" && route.id !== "mine";
-  const isProfileTabs = route.id === "mine" || route.page === "saved";
   const following = state.following.map(topicById).filter(Boolean);
   const allSavedIds = new Set(state.plans.flatMap(item => item.savedPostIds));
   const exactTopic = TOPICS.find(topic => searchable(topic.name) === searchable(route.query.trim()));
@@ -127,33 +103,12 @@ export default function App() {
     if (commit({ ...state, following: next })) notify(next.includes(topicId) ? "Đã theo dõi chủ đề." : "Đã bỏ theo dõi chủ đề.");
   }
   function createPost(kind = "Câu hỏi") { setDialog({ type: "post", topicId: activeTopic?.id || "", kind }); }
-  function openSearch() {
-    if (!isFeed) location.hash = "#home/all";
-    setSearchOpen(true);
-    setTimeout(() => searchInputRef.current?.focus(), 40);
-  }
-  function clearSearch() {
-    setSearch("");
-    setSearchOpen(false);
-    if (route.query) location.hash = feedUrl(route.page, route.id, "");
-  }
-  function sharePost(item) {
-    const url = `${location.origin}${location.pathname}#post/${item.id}`;
-    if (navigator.clipboard?.writeText) {
-      navigator.clipboard.writeText(url)
-        .then(() => notify("Đã sao chép liên kết bài viết."))
-        .catch(() => notify("Mở bài viết để sao chép liên kết từ thanh địa chỉ."));
-    } else {
-      notify("Mở bài viết để sao chép liên kết từ thanh địa chỉ.");
-    }
-  }
   const postActions = {
     onEdit: item => setDialog({ type: "post", post: item }),
     onDelete: item => setDialog({ type: "delete-post", post: item }),
     onSaveToPlan: item => setDialog({ type: "save-post", post: item }),
     // Chừa sẵn điểm nối cho chức năng báo cáo bài viết
     onReport: () => notify("Tính năng báo cáo bài viết sẽ được kết nối ở giai đoạn tiếp theo."),
-    onShare: sharePost,
   };
   function savePlan(value) {
     const editing = dialog.plan;
@@ -175,382 +130,123 @@ export default function App() {
     }
   }
   function searchSubmit(event) { event.preventDefault(); location.hash = feedUrl(activeTopic ? "topic" : "home", activeTopic?.id || "all", search.trim()); }
-
-  const homeActive = route.page === "home" && route.id !== "mine";
-  const topicsActive = route.page === "topics" || route.page === "topic";
-  const profileActive = route.id === "mine" || route.page === "saved";
-
-  return (
-    <div className="threads-shell">
-      <aside className="threads-rail" aria-label="Điều hướng chính">
-        <a className="rail-brand" href="#home" aria-label="Cùng Học — Về bảng tin" title="Cùng Học">
-          <BookOpen size={25} strokeWidth={2.2} />
-        </a>
-
-        <nav className="rail-nav">
-          <a
-            href="#home"
-            className={`rail-item${homeActive && !searchOpen ? " active" : ""}`}
-            aria-label="Bảng tin"
-            title="Bảng tin"
-            aria-current={homeActive ? "page" : undefined}
-          >
-            <Home size={23} strokeWidth={homeActive ? 2.4 : 1.85} />
-          </a>
-          <button
-            type="button"
-            className={`rail-item${searchOpen ? " active" : ""}`}
-            aria-label="Tìm kiếm"
-            title="Tìm kiếm"
-            onClick={openSearch}
-          >
-            <Search size={23} strokeWidth={searchOpen ? 2.4 : 1.85} />
-          </button>
-          <button
-            type="button"
-            className="rail-item rail-create"
-            aria-label="Đăng bài mới"
-            title="Đăng bài mới"
-            onClick={() => createPost()}
-          >
-            <Plus size={23} strokeWidth={2.4} />
-          </button>
-          <a
-            href="#topics"
-            className={`rail-item${topicsActive ? " active" : ""}`}
-            aria-label="Môn học"
-            title="Môn học"
-            aria-current={topicsActive ? "page" : undefined}
-          >
-            <Users size={23} strokeWidth={topicsActive ? 2.4 : 1.85} />
-          </a>
-          <a
-            href="#plans"
-            className={`rail-item${isPlans ? " active" : ""}`}
-            aria-label="Kế hoạch học tập"
-            title="Kế hoạch học tập"
-            aria-current={isPlans ? "page" : undefined}
-          >
-            <ListChecks size={23} strokeWidth={isPlans ? 2.4 : 1.85} />
-          </a>
-          <a
-            href="#saved"
-            className={`rail-item${route.page === "saved" ? " active" : ""}`}
-            aria-label="Bài viết đã lưu"
-            title="Bài viết đã lưu"
-            aria-current={route.page === "saved" ? "page" : undefined}
-          >
-            <Bookmark size={23} strokeWidth={route.page === "saved" ? 2.4 : 1.85} />
-          </a>
-          <a
-            href="#home/mine"
-            className={`rail-item${route.id === "mine" ? " active" : ""}`}
-            aria-label={`Bài viết của ${displayUser.name}`}
-            title={`Hồ sơ · ${displayUser.name}`}
-            aria-current={route.id === "mine" ? "page" : undefined}
-          >
-            <User size={23} strokeWidth={route.id === "mine" ? 2.4 : 1.85} />
-          </a>
+  const nav = [{ href: "#home", label: "Bảng tin", icon: Home, active: !isPlans && route.page !== "topics" },
+    { href: "#topics", label: "Môn học", icon: Users, active: route.page === "topics" },
+    { href: "#plans", label: "Kế hoạch", icon: ListChecks, active: isPlans }];
+  return <>
+    <DevAuthBar />
+    <header className="topbar"><div className="topbar-inner">
+      <a className="brand" href="#home"><span className="brand-icon"><BookOpen size={23} /></span><span>Cùng<span>Học</span></span></a>
+      <form className="header-search" role="search" onSubmit={searchSubmit}><Search size={18} /><input name="search" aria-label="Tìm bài viết và môn học" value={search} onChange={event => setSearch(event.target.value)} placeholder="Tìm bài viết, môn học..." maxLength={120} /><button type="submit" aria-label="Tìm kiếm"><ArrowRight size={17} /></button></form>
+      <nav className="top-nav" aria-label="Điều hướng chính">{nav.map(({ href, label, icon: Icon, active }) => <a key={href} href={href} className={active ? "active" : ""} aria-current={active ? "page" : undefined}><Icon size={22} /><span>{label}</span></a>)}</nav>
+      <a href="#home/mine" className="account" aria-label={`Bài viết của ${displayUser.name}`}><Avatar user={displayUser} small /><strong>{displayUser.name}</strong></a>
+    </div></header>
+    <div className="layout">
+      <aside className="sidebar" aria-label="Không gian học tập">
+        <a className="profile-link" href="#home/mine"><Avatar user={displayUser} /><span><strong>{displayUser.name}</strong><small>{currentUser ? "Không gian học tập của bạn" : "Chưa đăng nhập"}</small></span></a>
+        <nav className="side-nav">
+          <a className={route.page === "home" && !route.id ? "active" : ""} href="#home"><Home size={20} /> Bảng tin của bạn</a>
+          <a className={route.page === "topics" ? "active" : ""} href="#topics"><Users size={20} /> Khám phá môn học</a>
+          <a className={isPlans ? "active" : ""} href="#plans"><ListChecks size={20} /> Kế hoạch học tập</a>
+          <a className={route.page === "saved" ? "active" : ""} href="#saved"><Bookmark size={20} /> Bài viết đã lưu</a>
+          <a className={route.id === "mine" ? "active" : ""} href="#home/mine"><MessageCircle size={20} /> Bài viết của tôi</a>
         </nav>
-
-        <a
-          href="#home/mine"
-          className="rail-avatar"
-          aria-label={`Tài khoản ${displayUser.name}`}
-          title={currentUser ? `${displayUser.name} · Đang đăng nhập` : "Chưa đăng nhập"}
-        >
-          <Avatar user={displayUser} small />
-        </a>
+        <div className="side-section-heading"><h2>Môn học đang theo dõi</h2><a href="#topics" aria-label="Quản lý môn theo dõi"><Plus size={18} /></a></div>
+        <nav className="topic-nav">{following.map(topic => <a key={topic.id} href={`#topic/${topic.id}`} className={activeTopic?.id === topic.id ? "active" : ""}><TopicMark topic={topic} small /><span>{topic.name}</span><ChevronRight size={15} /></a>)}</nav>
+        {!following.length ? <p className="muted small">Theo dõi môn học để cá nhân hóa bảng tin.</p> : null}
+        <p className="sidebar-footer">Cùng Học · MVP<br />Bản dùng thử · Dữ liệu trên thiết bị này</p>
       </aside>
-
-      <div className="threads-column">
-        <header className="threads-top-header">
-          {isMainFeedTabs ? (
-            <nav className="threads-tabs" aria-label="Lọc bảng tin">
-              <a href={feedUrl("home", "", route.query)} className={!route.id ? "active" : ""}>
-                Dành cho bạn
-              </a>
-              <a href={feedUrl("home", "all", route.query)} className={route.id === "all" ? "active" : ""}>
-                Tất cả
-              </a>
-              <a href={feedUrl("home", "resources", route.query)} className={route.id === "resources" ? "active" : ""}>
-                Tài liệu
-              </a>
-            </nav>
-          ) : isProfileTabs ? (
-            <nav className="threads-tabs" aria-label="Không gian cá nhân">
-              <a href="#home/mine" className={route.id === "mine" ? "active" : ""}>
-                Bài viết của tôi
-              </a>
-              <a href="#saved" className={route.page === "saved" ? "active" : ""}>
-                Đã lưu
-              </a>
-            </nav>
-          ) : activeTopic ? (
-            <div className="threads-title-bar">
-              <a href="#topics" className="icon-button" aria-label="Tất cả môn học">
-                <ArrowLeft size={18} />
-              </a>
-              <h1>{activeTopic.name}</h1>
-              <span className="header-spacer" aria-hidden="true" />
-            </div>
-          ) : route.page === "topics" ? (
-            <div className="threads-title-bar">
-              <h1>Môn học</h1>
-            </div>
-          ) : route.page === "post" ? (
-            <div className="threads-title-bar">
-              <a href="#home" className="icon-button" aria-label="Về bảng tin">
-                <ArrowLeft size={18} />
-              </a>
-              <h1>Bài viết</h1>
-              <span className="header-spacer" aria-hidden="true" />
-            </div>
-          ) : isPlans ? (
-            <div className="threads-title-bar">
-              {route.page === "plan" && route.id ? (
-                <a href="#plans" className="icon-button" aria-label="Tất cả kế hoạch">
-                  <ArrowLeft size={18} />
-                </a>
-              ) : (
-                <span className="header-spacer" aria-hidden="true" />
-              )}
-              <h1>{plan ? plan.name : "Kế hoạch học tập"}</h1>
-              <span className="header-spacer" aria-hidden="true" />
-            </div>
-          ) : (
-            <div className="threads-title-bar">
-              <h1>Cùng Học</h1>
-            </div>
-          )}
-        </header>
-
-        <main ref={main} className="threads-surface" tabIndex={-1}>
-          {storageError ? <p role="alert" className="notice error">{storageError}</p> : null}
-
-          {isFeed && (route.page !== "topic" || activeTopic) ? (
-            <>
-              {searchOpen || route.query ? (
-                <form className="threads-search-bar" role="search" onSubmit={searchSubmit}>
-                  <Search size={17} />
-                  <input
-                    ref={searchInputRef}
-                    name="search"
-                    aria-label="Tìm bài viết và môn học"
-                    value={search}
-                    onChange={event => setSearch(event.target.value)}
-                    placeholder="Tìm bài viết, môn học..."
-                    maxLength={120}
-                  />
-                  {search ? (
-                    <button type="submit" className="search-submit-pill">
-                      Tìm
-                    </button>
-                  ) : null}
-                  <button
-                    type="button"
-                    className="icon-button"
-                    aria-label="Đóng tìm kiếm"
-                    onClick={clearSearch}
-                  >
-                    <X size={17} />
-                  </button>
-                </form>
-              ) : null}
-
-              {activeTopic ? (
-                <section className="topic-banner">
-                  <div className="topic-banner-body">
-                    <TopicMark topic={activeTopic} />
-                    <div>
-                      <p className="eyebrow">Môn học</p>
-                      <h2>{activeTopic.name}</h2>
-                      <p className="muted">{activeTopic.description}</p>
-                    </div>
-                    <button
-                      type="button"
-                      className={`button ${state.following.includes(activeTopic.id) ? "secondary" : ""}`}
-                      onClick={() => follow(activeTopic.id)}
-                    >
-                      {state.following.includes(activeTopic.id) ? <Check size={16} /> : <Plus size={16} />}
-                      {state.following.includes(activeTopic.id) ? "Đang theo dõi" : "Theo dõi"}
-                    </button>
-                  </div>
-                </section>
-              ) : null}
-
-              <Composer user={displayUser} onCreate={createPost} />
-
-              {route.query ? (
-                <div className="search-result">
-                  <span>Kết quả tìm kiếm cho “{route.query}”</span>
-                  <a href={feedUrl(route.page, route.id, "")}>Xóa lọc</a>
-                </div>
-              ) : null}
-
-              {!following.length && route.page === "home" && !route.id ? (
-                <p className="notice feed-notice">
-                  Đang hiển thị tất cả môn. <a href="#topics">Chọn môn bạn quan tâm</a> để lọc bảng tin.
-                </p>
-              ) : null}
-
-              <PostFeed
-                filters={feedFilters}
-                currentUser={currentUser}
-                refreshVersion={postsVersion}
-                onEdit={postActions.onEdit}
-                onDelete={postActions.onDelete}
-                onSaveToPlan={postActions.onSaveToPlan}
-                onReport={postActions.onReport}
-                onShare={postActions.onShare}
-                emptyTitle={
-                  route.query
-                    ? "Chưa tìm thấy bài viết"
-                    : route.page === "saved"
-                      ? "Chưa có bài viết đã lưu"
-                      : route.id === "mine"
-                        ? "Bạn chưa có bài viết nào"
-                        : "Cùng bắt đầu một cuộc trao đổi"
-                }
-                emptyMessage={
-                  route.query
-                    ? "Thử từ khóa ngắn hơn hoặc tìm trong tất cả môn."
-                    : "Bạn có thể đăng bài mới hoặc khám phá thêm các môn học."
-                }
-                emptyAction={<a className="button secondary" href="#topics">Khám phá môn học</a>}
-              />
-            </>
-          ) : null}
-
-          {route.page === "topics" ? (
-            <>
-              <header className="surface-heading">
-                <p className="eyebrow">Cộng đồng theo môn</p>
-                <h2>Khám phá môn học</h2>
-                <p className="muted">Theo dõi những chủ đề bạn đang học để lọc bảng tin.</p>
-              </header>
-              <div className="topics-list">
-                {TOPICS.map(topic => (
-                  <section className="topic-row" key={topic.id}>
-                    <TopicMark topic={topic} small />
-                    <div className="topic-row-info">
-                      <h3><a href={`#topic/${topic.id}`}>{topic.name}</a></h3>
-                      <p className="muted">{topic.description}</p>
-                      <small className="muted">
-                        {postsSummary.filter(item => item.topicId === topic.id).length} bài viết
-                      </small>
-                    </div>
-                    <button
-                      type="button"
-                      className={`button ${state.following.includes(topic.id) ? "secondary" : ""}`}
-                      onClick={() => follow(topic.id)}
-                    >
-                      {state.following.includes(topic.id) ? <Check size={15} /> : <Plus size={15} />}
-                      {state.following.includes(topic.id) ? "Đang theo dõi" : "Theo dõi"}
-                    </button>
-                  </section>
-                ))}
-              </div>
-            </>
-          ) : null}
-
-          {route.page === "post" && route.id ? (
-            <PostDetailView
-              key={route.id}
-              postId={route.id}
-              currentUser={currentUser}
-              refreshVersion={postsVersion}
-              {...postActions}
-            />
-          ) : null}
-
-          {route.page === "plans" || (route.page === "plan" && !route.id) ? (
-            <div className="plans-surface">
-              <PlansHome plans={state.plans} onCreate={() => setDialog({ type: "plan" })} />
-            </div>
-          ) : null}
-
-          {route.page === "plan" && plan ? (
-            <div className="plans-surface">
-              <PlanDetail
-                key={plan.id}
-                plan={plan}
-                posts={postsSummary}
-                onEdit={() => setDialog({ type: "plan", plan })}
-                onDelete={() => setDialog({ type: "delete-plan", plan })}
-                onAddTask={(text, due) => updatePlan(plan.id, item => ({ ...item, tasks: [...item.tasks, { id: uid(), text, due, done: false }] }))}
-                onChangeTask={(taskId, patch) => updatePlan(plan.id, item => ({ ...item, tasks: item.tasks.map(task => task.id === taskId ? { ...task, ...patch } : task) }))}
-                onRemoveTask={taskId => updatePlan(plan.id, item => ({ ...item, tasks: item.tasks.filter(task => task.id !== taskId) }))}
-                onUnsave={postId => updatePlan(plan.id, item => ({ ...item, savedPostIds: item.savedPostIds.filter(id => id !== postId) }))}
-              />
-            </div>
-          ) : null}
-
-          {(!["home", "topic", "saved", "topics", "post", "plans", "plan"].includes(route.page) || (route.page === "post" && !route.id) || (route.page === "topic" && !activeTopic) || (route.page === "plan" && route.id && !plan)) ? (
-            <Empty title="Nội dung không còn ở đây">
-              <p>Bài viết hoặc kế hoạch có thể đã được xóa.</p>
-              <a className="button" href="#home">Về bảng tin</a>
-            </Empty>
-          ) : null}
-        </main>
-      </div>
-
-      <nav className="threads-bottom-nav" aria-label="Điều hướng nhanh">
-        <a href="#home" className={homeActive && !searchOpen ? "active" : ""} aria-label="Bảng tin">
-          <Home size={22} />
-        </a>
-        <button type="button" className={searchOpen ? "active" : ""} aria-label="Tìm kiếm" onClick={openSearch}>
-          <Search size={22} />
-        </button>
-        <button type="button" className="bottom-create" aria-label="Đăng bài mới" onClick={() => createPost()}>
-          <Plus size={22} />
-        </button>
-        <a href="#topics" className={topicsActive ? "active" : ""} aria-label="Môn học">
-          <Users size={22} />
-        </a>
-        <a href="#plans" className={isPlans ? "active" : ""} aria-label="Kế hoạch">
-          <ListChecks size={22} />
-        </a>
-        <a href="#home/mine" className={profileActive ? "active" : ""} aria-label="Cá nhân">
-          <User size={22} />
-        </a>
-      </nav>
-
-      <DevAuthBar />
-
-      {dialog?.type === "post" ? (
-        <PostEditor
-          key={dialog.post?.id || "new-post"}
-          post={dialog.post}
-          topicId={dialog.topicId}
-          kind={dialog.kind}
-          currentUser={currentUser}
-          onSaved={(saved, isEdit) => {
-            setPostsVersion(v => v + 1);
-            setDialog(null);
-            if (!isEdit) location.hash = `#post/${saved.id}`;
-            notify(isEdit ? "Đã lưu thay đổi bài viết." : "Đã đăng bài viết mới.");
-          }}
-          onClose={() => setDialog(null)}
-        />
-      ) : null}
-      {dialog?.type === "plan" ? <PlanEditor key={dialog.plan?.id || "new-plan"} plan={dialog.plan} topicId={dialog.topicId} onSave={savePlan} onClose={() => setDialog(null)} /> : null}
-      {dialog?.type === "save-post" ? <SavePostDialog post={dialog.post} plans={state.plans} onSave={saveToPlan} onClose={() => setDialog(null)} /> : null}
-      {dialog?.type === "delete-post" ? (
-        <DeletePostDialog
-          post={dialog.post}
-          onDeleted={() => {
-            setPostsVersion(v => v + 1);
-            setDialog(null);
-            notify("Đã xóa bài viết.");
-          }}
-          onClose={() => setDialog(null)}
-        />
-      ) : null}
-      {dialog?.type === "delete-plan" ? <Modal title="Xóa kế hoạch?" onClose={() => setDialog(null)}>
-        <div className="form-stack"><p>Kế hoạch, công việc và các mục đã lưu trong kế hoạch sẽ được xóa.</p><div className="button-row"><button className="button secondary" onClick={() => setDialog(null)}>Hủy</button><button className="button danger" onClick={removeConfirmed}>Xác nhận xóa</button></div></div>
-      </Modal> : null}
-      {toast ? <div className="toast" role="status"><Check size={17} />{toast}</div> : null}
+      <main ref={main} className="main" tabIndex={-1}>
+        {storageError ? <p role="alert" className="notice error">{storageError}</p> : null}
+        {isFeed && (route.page !== "topic" || activeTopic) ? <>
+          {activeTopic ? <section className="card topic-banner"><div className="topic-banner-accent" /><div className="topic-banner-body"><TopicMark topic={activeTopic} /><div><p className="eyebrow">Cộng đồng môn học</p><h1>{activeTopic.name}</h1><p>{activeTopic.description}</p></div>
+            <button className={`button ${state.following.includes(activeTopic.id) ? "secondary" : ""}`} onClick={() => follow(activeTopic.id)}>{state.following.includes(activeTopic.id) ? <Check size={17} /> : <Plus size={17} />}{state.following.includes(activeTopic.id) ? "Đang theo dõi" : "Theo dõi"}</button></div></section>
+            : <header className="page-heading"><div><p className="eyebrow">Một chút tiến bộ mỗi ngày</p><h1>{route.page === "saved" ? "Bài viết đã lưu" : route.id === "mine" ? "Bài viết của tôi" : "Cùng nhau học tốt hơn"}</h1><p>Hỏi điều bạn chưa biết. Chia sẻ điều bạn vừa học.</p></div></header>}
+          <Composer user={displayUser} onCreate={createPost} />
+          {route.query ? <div className="search-result"><span>Kết quả tìm kiếm cho “{route.query}”</span><a href={feedUrl(route.page, route.id, "")}>Xóa tìm kiếm</a></div> : null}
+          <nav className="feed-tabs" aria-label="Lọc bảng tin">{(activeTopic ? [{ href: feedUrl("topic", activeTopic.id, route.query), label: "Bài viết trong môn", active: true }]
+            : [{ href: feedUrl("home", "", route.query), label: "Dành cho bạn", active: route.page === "home" && !route.id },
+              { href: feedUrl("home", "all", route.query), label: "Tất cả", active: route.id === "all" },
+              { href: feedUrl("home", "resources", route.query), label: "Tài liệu", active: route.id === "resources" }]).map(item => <a key={item.href} href={item.href} className={item.active ? "active" : ""}>{item.label}</a>)}
+            <small><span className="sort-dot" /> Mới nhất</small></nav>
+          {!following.length && route.page === "home" && !route.id ? <p className="notice">Bảng tin đang hiển thị tất cả môn. <a href="#topics">Chọn môn bạn quan tâm</a> để cá nhân hóa.</p> : null}
+          <PostFeed
+            filters={feedFilters}
+            currentUser={currentUser}
+            refreshVersion={postsVersion}
+            onEdit={postActions.onEdit}
+            onDelete={postActions.onDelete}
+            onSaveToPlan={postActions.onSaveToPlan}
+            emptyTitle={route.query ? "Chưa tìm thấy bài viết" : route.page === "saved" ? "Chưa có bài viết đã lưu" : route.id === "mine" ? "Bạn chưa có bài viết nào" : "Cùng bắt đầu một cuộc trao đổi"}
+            emptyMessage={route.query ? "Thử từ khóa ngắn hơn hoặc tìm trong tất cả môn." : "Bạn có thể đăng bài mới hoặc khám phá thêm các môn học."}
+            emptyAction={<a className="button secondary" href="#topics">Khám phá môn học</a>}
+          />
+        </> : null}
+        {route.page === "topics" ? <><header className="page-heading"><div><p className="eyebrow">Tìm cộng đồng của bạn</p><h1>Khám phá môn học</h1><p>Theo dõi những chủ đề bạn muốn tìm hiểu.</p></div></header>
+          <div className="topics-grid">{TOPICS.map(topic => <section className="card topic-card" key={topic.id}><TopicMark topic={topic} /><h2><a href={`#topic/${topic.id}`}>{topic.name}</a></h2><p>{topic.description}</p>
+            <small>{postsSummary.filter(item => item.topicId === topic.id).length} bài viết</small><button className={`button ${state.following.includes(topic.id) ? "secondary" : ""}`} onClick={() => follow(topic.id)}>{state.following.includes(topic.id) ? <Check size={17} /> : <Plus size={17} />}{state.following.includes(topic.id) ? "Đang theo dõi" : "Theo dõi"}</button></section>)}</div></> : null}
+        {route.page === "post" && route.id ? (
+          <PostDetailView
+            key={route.id}
+            postId={route.id}
+            currentUser={currentUser}
+            refreshVersion={postsVersion}
+            {...postActions}
+          />
+        ) : null}
+        {route.page === "plans" || (route.page === "plan" && !route.id) ? <PlansHome plans={state.plans} onCreate={() => setDialog({ type: "plan" })} /> : null}
+        {route.page === "plan" && plan ? <PlanDetail key={plan.id} plan={plan} posts={postsSummary}
+          onEdit={() => setDialog({ type: "plan", plan })} onDelete={() => setDialog({ type: "delete-plan", plan })}
+          onAddTask={(text, due) => updatePlan(plan.id, item => ({ ...item, tasks: [...item.tasks, { id: uid(), text, due, done: false }] }))}
+          onChangeTask={(taskId, patch) => updatePlan(plan.id, item => ({ ...item, tasks: item.tasks.map(task => task.id === taskId ? { ...task, ...patch } : task) }))}
+          onRemoveTask={taskId => updatePlan(plan.id, item => ({ ...item, tasks: item.tasks.filter(task => task.id !== taskId) }))}
+          onUnsave={postId => updatePlan(plan.id, item => ({ ...item, savedPostIds: item.savedPostIds.filter(id => id !== postId) }))} /> : null}
+        {(!["home", "topic", "saved", "topics", "post", "plans", "plan"].includes(route.page) || (route.page === "post" && !route.id) || (route.page === "topic" && !activeTopic) || (route.page === "plan" && route.id && !plan)) ?
+          <Empty title="Nội dung không còn ở đây"><p>Bài viết hoặc kế hoạch có thể đã được xóa.</p><a className="button" href="#home">Về bảng tin</a></Empty> : null}
+      </main>
+      <aside className="context" aria-label="Gợi ý học tập">
+        <section className="card welcome-card"><span className="welcome-symbol"><GraduationCap size={29} /></span><h2>Chào {displayUser.name} <span aria-hidden="true">👋</span></h2><p>Một câu hỏi hay có thể mở ra một cách hiểu mới.</p><button className="button full" onClick={() => createPost()}><Plus size={17} /> Chia sẻ với cộng đồng</button></section>
+        <section className="card widget"><header className="widget-heading"><h2>Kế hoạch của bạn</h2><a href="#plans" aria-label="Xem các kế hoạch"><ArrowRight size={17} /></a></header>
+          {state.plans.length ? state.plans.slice(0, 2).map(item => <a className="mini-plan" href={`#plan/${item.id}`} key={item.id}><strong>{item.name}</strong><Progress plan={item} /></a>) : <p className="muted small">Tạo một kế hoạch để bắt đầu theo dõi việc học.</p>}
+          <button className="button secondary full" onClick={() => setDialog({ type: "plan" })}><Plus size={16} /> Tạo kế hoạch</button></section>
+        <section className="card widget"><header className="widget-heading"><h2>Khám phá thêm</h2><a href="#topics" aria-label="Xem tất cả môn học"><ArrowRight size={17} /></a></header>
+          {TOPICS.filter(topic => !state.following.includes(topic.id)).slice(0, 3).map(topic => <div key={topic.id} className="suggested-topic"><a href={`#topic/${topic.id}`}><TopicMark topic={topic} small /><strong>{topic.name}</strong></a><button className="icon-button follow-button" aria-label={`Theo dõi ${topic.name}`} onClick={() => follow(topic.id)}><Plus size={18} /></button></div>)}
+          {state.following.length === TOPICS.length ? <p className="muted small">Bạn đã theo dõi tất cả chủ đề.</p> : null}</section>
+        <p className="context-footer">Cùng Học · Cộng đồng học tập</p>
+      </aside>
     </div>
-  );
+    {dialog?.type === "post" ? (
+      <PostEditor
+        key={dialog.post?.id || "new-post"}
+        post={dialog.post}
+        topicId={dialog.topicId}
+        kind={dialog.kind}
+        currentUser={currentUser}
+        onSaved={(saved, isEdit) => {
+          setPostsVersion(v => v + 1);
+          setDialog(null);
+          if (!isEdit) location.hash = `#post/${saved.id}`;
+          notify(isEdit ? "Đã lưu thay đổi bài viết." : "Đã đăng bài viết mới.");
+        }}
+        onClose={() => setDialog(null)}
+      />
+    ) : null}
+    {dialog?.type === "plan" ? <PlanEditor key={dialog.plan?.id || "new-plan"} plan={dialog.plan} topicId={dialog.topicId} onSave={savePlan} onClose={() => setDialog(null)} /> : null}
+    {dialog?.type === "save-post" ? <SavePostDialog post={dialog.post} plans={state.plans} onSave={saveToPlan} onClose={() => setDialog(null)} /> : null}
+    {dialog?.type === "delete-post" ? (
+      <DeletePostDialog
+        post={dialog.post}
+        onDeleted={() => {
+          setPostsVersion(v => v + 1);
+          setDialog(null);
+          notify("Đã xóa bài viết.");
+        }}
+        onClose={() => setDialog(null)}
+      />
+    ) : null}
+    {dialog?.type === "delete-plan" ? <Modal title="Xóa kế hoạch?" onClose={() => setDialog(null)}>
+      <div className="form-stack"><p>Kế hoạch, công việc và các mục đã lưu trong kế hoạch sẽ được xóa.</p><div className="button-row"><button className="button secondary" onClick={() => setDialog(null)}>Hủy</button><button className="button danger" onClick={removeConfirmed}>Xác nhận xóa</button></div></div>
+    </Modal> : null}
+    {toast ? <div className="toast" role="status"><Check size={17} />{toast}</div> : null}
+  </>;
 }
