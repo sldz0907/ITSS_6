@@ -1,115 +1,946 @@
-import React, { useState } from "react";
-import { ArrowLeft, BookmarkPlus, FileText, MessageCircle, Pencil, Send, Trash2 } from "lucide-react";
-import { CURRENT_USER, dateLabel, safeUrl } from "../model";
-import { Attachment, AttachmentFields, Avatar, Modal, TopicLink, TopicSelect } from "./UI";
+import React, { useEffect, useRef, useState } from "react";
+import {
+  AlertCircle,
+  ArrowLeft,
+  BookmarkPlus,
+  FileText,
+  Flag,
+  MessageCircle,
+  Pencil,
+  RotateCw,
+  Send,
+  Trash2,
+} from "lucide-react";
+import { dateLabel, safeUrl } from "../model.js";
+import { topicStubService } from "../mocks/topicStub.js";
+import {
+  isPostServiceError,
+  POST_KINDS,
+  POST_STATUS,
+  postService,
+} from "../services/posts/postService.js";
+import {
+  Attachment,
+  AttachmentFields,
+  Avatar,
+  Empty,
+  Modal,
+  TopicLink,
+} from "./UI.jsx";
 
 const blankAttachment = { name: "", url: "", source: "" };
-export function PostEditor({ post, topicId = "", kind = "Câu hỏi", onSave, onClose }) {
-  const [topic, setTopic] = useState(post?.topicId || topicId);
-  const [type, setType] = useState(post?.kind || kind);
-  const [title, setTitle] = useState(post?.title || "");
-  const [text, setText] = useState(post?.text || "");
-  const [file, setFile] = useState(post?.attachment || blankAttachment);
-  const [error, setError] = useState("");
-  function submit(event) {
-    event.preventDefault();
-    if (!title.trim()) { setError("Bạn hãy nhập tiêu đề bài viết."); return; }
-    if (!text.trim()) { setError("Bạn hãy nhập nội dung bài viết."); return; }
-    if ((file.url || type === "Tài liệu") && !safeUrl(file.url)) { setError("Liên kết cần bắt đầu bằng https:// hoặc http://."); return; }
-    if (file.url && (!file.name.trim() || !file.source.trim())) { setError("Bạn hãy ghi tên và nguồn tài liệu."); return; }
-    onSave({ topicId: topic, kind: type, title: title.trim(), text: text.trim(),
-      attachment: file.url ? { name: file.name.trim(), url: safeUrl(file.url), source: file.source.trim() } : undefined });
-  }
-  return <Modal title={post ? "Chỉnh sửa bài viết" : "Tạo bài viết"} onClose={onClose}>
-    <form onSubmit={submit} className="form-stack" onInput={() => setError("")}>
-      <div className="person"><Avatar user={CURRENT_USER} /><span><strong>{CURRENT_USER.name}</strong><small>Bài viết hiển thị trong chủ đề đã chọn</small></span></div>
-      <label>Môn học / chủ đề<TopicSelect value={topic} onChange={setTopic} /></label>
-      <label>Loại bài viết<select value={type} onChange={event => setType(event.target.value)}>
-        {["Câu hỏi", "Chia sẻ", "Tài liệu"].map(value => <option key={value}>{value}</option>)}
-      </select></label>
-      <label>Tiêu đề<input name="title" maxLength={160} value={title} onChange={event => setTitle(event.target.value)} placeholder="Bạn muốn trao đổi điều gì?" required /></label>
-      <label>Nội dung<textarea name="content" rows={5} maxLength={6000} value={text} onChange={event => setText(event.target.value)}
-        placeholder="Chia sẻ kiến thức, cách đã thử hoặc bước bạn đang mắc..." required /></label>
-      <AttachmentFields value={file} onChange={setFile} required={type === "Tài liệu"} />
-      {error ? <p className="form-error" role="alert">{error}</p> : null}
-      <button className="button full" type="submit"><Send size={17} />{post ? "Lưu thay đổi" : "Đăng bài"}</button>
-    </form>
-  </Modal>;
-}
+const FEED_PAGE_SIZE = 5;
 
-export function PostCard({ post, onEdit, onDelete, onSaveToPlan, detail = false }) {
-  const own = post.author.id === CURRENT_USER.id;
-  return <article className="card post">
-    <header className="post-header">
-      <Avatar user={post.author} />
-      <div className="post-author"><strong>{post.author.name}</strong><small><TopicLink id={post.topicId} /><span aria-hidden="true"> · </span>
-        <time dateTime={post.createdAt}>{dateLabel(post.createdAt)}</time></small></div>
-      {own ? <details className="post-menu"><summary aria-label="Tùy chọn bài viết">•••</summary><div>
-        <button onClick={() => onEdit(post)}><Pencil size={16} /> Sửa bài viết</button>
-        <button className="danger-text" onClick={() => onDelete(post)}><Trash2 size={16} /> Xóa bài viết</button>
-      </div></details> : null}
-    </header>
-    <div className="post-body">
-      <span className={`post-type ${post.kind === "Câu hỏi" ? "question" : ""}`}>{post.kind}</span>
-      <h2>{detail ? post.title : <a href={`#post/${post.id}`}>{post.title}</a>}</h2>
-      <p>{post.text}</p>
-      <Attachment value={post.attachment} />
-      {post.legacyResult ? <div className="notice"><strong>Kết quả đã lưu</strong><p>{post.legacyResult.summary}</p></div> : null}
+function PostSkeletonList({ count = 2 }) {
+  return (
+    <div className="post-loading" role="status" aria-live="polite" aria-label="Đang tải bài viết">
+      {Array.from({ length: count }).map((_, index) => (
+        <div key={index} className="card post-skeleton">
+          <div className="skeleton-line short" />
+          <div className="skeleton-line title" />
+          <div className="skeleton-line" />
+          <div className="skeleton-line medium" />
+        </div>
+      ))}
     </div>
-    <div className="post-stats"><span>{post.comments.length} bình luận</span>{post.attachment ? <span><FileText size={13} /> Có tài liệu</span> : null}</div>
-    <footer className="post-actions">
-      <a href={`#post/${post.id}`}><MessageCircle size={18} /> Bình luận</a>
-      <button onClick={() => onSaveToPlan(post)}><BookmarkPlus size={18} /> Lưu vào kế hoạch</button>
-    </footer>
-  </article>;
+  );
 }
 
-export function PostDetail({ post, onComment, onRemoveComment, ...actions }) {
-  const [text, setText] = useState("");
-  const [file, setFile] = useState(blankAttachment);
-  const [showFile, setShowFile] = useState(false);
+export function PostCard({
+  post,
+  currentUser,
+  onEdit,
+  onDelete,
+  onSaveToPlan,
+  onReport,
+  detail = false,
+}) {
+  // Chỉ hiển thị nút sửa/xóa khi người đang đăng nhập là chính tác giả và bài chưa xóa mềm
+  const isOwner = Boolean(
+    currentUser &&
+      currentUser.id === post.author_id &&
+      post.deleted_at === null
+  );
+  const isEdited = Boolean(
+    post.updated_at &&
+      post.created_at &&
+      post.updated_at > post.created_at
+  );
+  const authorDisplay = post.author || {
+    id: post.author_id,
+    name: post.author_name || "Thành viên",
+    initials: (post.author_name || "TV").slice(0, 2).toUpperCase(),
+    color: "blue",
+  };
+  const displayTitle = post.title?.trim() || (detail ? "" : "Xem chi tiết bài viết");
+
+  return (
+    <article className="card post">
+      <header className="post-header">
+        <Avatar user={authorDisplay} />
+        <div className="post-author">
+          <strong>{post.author_name || authorDisplay.name}</strong>
+          <small>
+            <TopicLink id={post.topic_id} />
+            <span aria-hidden="true"> · </span>
+            <time dateTime={post.created_at}>{dateLabel(post.created_at)}</time>
+            {isEdited ? (
+              <span className="post-edited-tag"> (Đã chỉnh sửa)</span>
+            ) : null}
+          </small>
+        </div>
+        {isOwner && !detail ? (
+          <details className="post-menu">
+            <summary aria-label="Tùy chọn bài viết">•••</summary>
+            <div>
+              <button
+                type="button"
+                onClick={event => {
+                  event.currentTarget.closest("details")?.removeAttribute("open");
+                  onEdit?.(post);
+                }}
+              >
+                <Pencil size={16} /> Sửa bài viết
+              </button>
+              <button
+                type="button"
+                className="danger-text"
+                onClick={event => {
+                  event.currentTarget.closest("details")?.removeAttribute("open");
+                  onDelete?.(post);
+                }}
+              >
+                <Trash2 size={16} /> Xóa bài viết
+              </button>
+            </div>
+          </details>
+        ) : null}
+      </header>
+
+      <div className="post-body">
+        <span className={`post-type ${post.kind === "Câu hỏi" ? "question" : ""}`}>
+          {post.kind || "Câu hỏi"}
+        </span>
+        {displayTitle ? (
+          <h2>
+            {detail ? (
+              displayTitle
+            ) : (
+              <a href={`#post/${post.id}`}>{displayTitle}</a>
+            )}
+          </h2>
+        ) : null}
+        <p>{post.content}</p>
+        <Attachment value={post.attachment} />
+      </div>
+
+      {isOwner && detail ? (
+        <div className="post-owner-actions">
+          <button
+            type="button"
+            className="button secondary"
+            onClick={() => onEdit?.(post)}
+          >
+            <Pencil size={16} /> Sửa
+          </button>
+          <button
+            type="button"
+            className="button danger"
+            onClick={() => onDelete?.(post)}
+          >
+            <Trash2 size={16} /> Xóa
+          </button>
+        </div>
+      ) : null}
+
+      <div className="post-stats">
+        <span>{post.attachment ? <><FileText size={13} /> Có tài liệu đính kèm</> : "Bài viết cộng đồng"}</span>
+      </div>
+
+      <footer className={`post-actions${detail ? " detail-actions" : ""}`}>
+        {!detail ? (
+          <a href={`#post/${post.id}`}>
+            <MessageCircle size={18} /> Xem chi tiết
+          </a>
+        ) : null}
+        {/* Chừa sẵn nút lưu bài viết để kết nối sang kế hoạch học tập */}
+        <button type="button" onClick={() => onSaveToPlan?.(post)}>
+          <BookmarkPlus size={18} /> Lưu vào kế hoạch
+        </button>
+        {detail ? (
+          // Chừa sẵn vị trí nút báo cáo bài viết cho chức năng kiểm duyệt sau này
+          <button type="button" onClick={() => onReport?.(post)}>
+            <Flag size={17} /> Báo cáo
+          </button>
+        ) : null}
+      </footer>
+    </article>
+  );
+}
+
+export function PostFeed({
+  filters = {},
+  currentUser,
+  refreshVersion = 0,
+  onEdit,
+  onDelete,
+  onSaveToPlan,
+  emptyTitle = "Chưa có bài viết nào",
+  emptyMessage = "Bạn có thể đăng bài mới hoặc khám phá thêm các môn học khác.",
+  emptyAction = null,
+}) {
+  const [items, setItems] = useState([]);
+  const [hasMore, setHasMore] = useState(false);
+  const [nextCursor, setNextCursor] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState("");
-  function submit(event) {
-    event.preventDefault();
-    if (!text.trim()) { setError("Bạn hãy nhập nội dung bình luận."); return; }
-    if (showFile && file.url && !safeUrl(file.url)) { setError("Liên kết tài liệu chưa hợp lệ."); return; }
-    if (showFile && file.url && (!file.name.trim() || !file.source.trim())) { setError("Bạn hãy ghi tên và nguồn tài liệu."); return; }
-    if (onComment(post.id, text.trim(), showFile && file.url ? { ...file, url: safeUrl(file.url) } : undefined)) {
-      setText(""); setFile(blankAttachment); setShowFile(false); setError("");
+  const [retryTick, setRetryTick] = useState(0);
+  const loadingMoreRef = useRef(false);
+  const requestEpochRef = useRef(0);
+
+  const filterKey = JSON.stringify(filters);
+
+  useEffect(() => {
+    let cancelled = false;
+    // Tăng mốc phiên tải để hủy kết quả tải thêm cũ nếu người dùng vừa đổi tab hoặc bộ lọc
+    requestEpochRef.current += 1;
+    loadingMoreRef.current = false;
+    setLoading(true);
+    setLoadingMore(false);
+    setError("");
+
+    async function loadInitial() {
+      try {
+        const result = await postService.listPosts({
+          pageSize: FEED_PAGE_SIZE,
+          ...filters,
+        });
+        if (cancelled) return;
+        setItems(result.items);
+        setHasMore(result.hasMore);
+        setNextCursor(result.nextCursor);
+      } catch (err) {
+        if (cancelled) return;
+        setError(
+          isPostServiceError(err)
+            ? err.message
+            : "Không tải được danh sách bài viết. Vui lòng thử lại."
+        );
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    }
+
+    loadInitial();
+    return () => {
+      cancelled = true;
+      requestEpochRef.current += 1;
+    };
+  }, [filterKey, refreshVersion, retryTick]);
+
+  async function handleLoadMore() {
+    if (loadingMoreRef.current || !hasMore || !nextCursor) return;
+    const epoch = requestEpochRef.current;
+    loadingMoreRef.current = true;
+    setLoadingMore(true);
+    setError("");
+
+    try {
+      const result = await postService.listPosts({
+        pageSize: FEED_PAGE_SIZE,
+        cursor: nextCursor,
+        ...filters,
+      });
+      if (requestEpochRef.current !== epoch) return;
+      setItems(prev => {
+        const seen = new Set(prev.map(item => item.id));
+        const appended = result.items.filter(item => !seen.has(item.id));
+        return [...prev, ...appended];
+      });
+      setHasMore(result.hasMore);
+      setNextCursor(result.nextCursor);
+    } catch (err) {
+      if (requestEpochRef.current !== epoch) return;
+      setError(
+        isPostServiceError(err)
+          ? err.message
+          : "Không tải thêm được bài viết. Vui lòng thử lại."
+      );
+    } finally {
+      if (requestEpochRef.current === epoch) {
+        loadingMoreRef.current = false;
+        setLoadingMore(false);
+      }
     }
   }
-  return <>
-    <a className="back-link" href={post.topicId ? `#topic/${post.topicId}` : "#home"}><ArrowLeft size={17} /> Về bảng tin chủ đề</a>
-    <PostCard post={post} {...actions} detail />
-    <section className="card comments">
-      <h2>Trao đổi cùng nhau <span className="muted">({post.comments.length})</span></h2>
-      {post.comments.length ? <ul className="comment-list">{post.comments.map(comment => <li key={comment.id} className="comment">
-        <Avatar user={comment.author} small />
-        <div className="comment-content"><div className="comment-bubble"><strong>{comment.author.name}</strong><p>{comment.text}</p><Attachment value={comment.attachment} /></div>
-          <small className="comment-meta"><time dateTime={comment.createdAt}>{dateLabel(comment.createdAt)}</time>
-            {comment.author.id === CURRENT_USER.id ? <button onClick={() => onRemoveComment(post.id, comment.id)}>Xóa bình luận</button> : null}</small>
+
+  if (loading) {
+    return <PostSkeletonList count={3} />;
+  }
+
+  if (error && items.length === 0) {
+    return (
+      <section className="card section stack" role="alert">
+        <div className="form-error">{error}</div>
+        <div>
+          <button
+            type="button"
+            className="button secondary"
+            onClick={() => setRetryTick(v => v + 1)}
+          >
+            <RotateCw size={16} /> Thử lại
+          </button>
         </div>
-      </li>)}</ul> : <p className="muted empty-comments">Chưa có bình luận. Hãy cùng bắt đầu cuộc trao đổi.</p>}
-      <form className="form-stack comment-form" onSubmit={submit} onInput={() => setError("")}>
-        <label>Bình luận của bạn<textarea name="comment" value={text} onChange={event => setText(event.target.value)} maxLength={3000} required rows={3} placeholder="Chia sẻ cách làm hoặc gợi ý bước tiếp theo..." /></label>
-        {showFile ? <AttachmentFields value={file} onChange={setFile} /> : null}
-        {error ? <p role="alert" className="form-error">{error}</p> : null}
-        <div className="button-row"><button className="button secondary" type="button" onClick={() => setShowFile(!showFile)}><FileText size={16} />{showFile ? "Bỏ tài liệu" : "Thêm tài liệu"}</button>
-          <button className="button" type="submit"><Send size={16} /> Gửi bình luận</button></div>
+      </section>
+    );
+  }
+
+  if (items.length === 0) {
+    return (
+      <Empty title={emptyTitle}>
+        <p>{emptyMessage}</p>
+        {emptyAction}
+      </Empty>
+    );
+  }
+
+  return (
+    <>
+      {items.map(item => (
+        <PostCard
+          key={item.id}
+          post={item}
+          currentUser={currentUser}
+          onEdit={onEdit}
+          onDelete={onDelete}
+          onSaveToPlan={onSaveToPlan}
+        />
+      ))}
+
+      {error ? (
+        <div className="card section stack" role="alert">
+          <div className="form-error">{error}</div>
+          <div>
+            <button
+              type="button"
+              className="button secondary"
+              onClick={handleLoadMore}
+            >
+              <RotateCw size={16} /> Thử lại
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {hasMore ? (
+        <button
+          type="button"
+          className="button secondary full"
+          disabled={loadingMore}
+          onClick={handleLoadMore}
+        >
+          {loadingMore ? "Đang tải thêm..." : "Tải thêm bài viết"}
+        </button>
+      ) : null}
+    </>
+  );
+}
+
+export function PostEditor({
+  post = null,
+  topicId = "",
+  kind = "Câu hỏi",
+  currentUser,
+  onSaved,
+  onClose,
+}) {
+  const isEditing = Boolean(post);
+  const [topics, setTopics] = useState([]);
+  const [topicsLoading, setTopicsLoading] = useState(true);
+  const [topicsError, setTopicsError] = useState("");
+  const [topicRetryTick, setTopicRetryTick] = useState(0);
+
+  const [selectedTopicId, setSelectedTopicId] = useState(post?.topic_id || topicId || "");
+  const [selectedKind, setSelectedKind] = useState(post?.kind || kind || "Câu hỏi");
+  const [title, setTitle] = useState(post?.title || "");
+  const [content, setContent] = useState(post?.content || "");
+  const [attachment, setAttachment] = useState(
+    post?.attachment
+      ? {
+          name: post.attachment.name || "",
+          url: post.attachment.url || "",
+          source: post.attachment.source || "",
+        }
+      : blankAttachment
+  );
+  const notAuthorWhileEditing = Boolean(
+    isEditing && currentUser && post.author_id !== currentUser.id
+  );
+
+  const [fieldErrors, setFieldErrors] = useState({});
+  const [submitError, setSubmitError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    setTopicsLoading(true);
+    setTopicsError("");
+
+    async function loadTopics() {
+      try {
+        const list = await topicStubService.listTopics();
+        if (cancelled) return;
+        setTopics(list);
+      } catch {
+        if (cancelled) return;
+        setTopicsError("Không tải được danh sách môn học.");
+      } finally {
+        if (!cancelled) setTopicsLoading(false);
+      }
+    }
+
+    loadTopics();
+    return () => {
+      cancelled = true;
+    };
+  }, [topicRetryTick]);
+
+  function clearFieldError(name) {
+    if (fieldErrors[name]) {
+      setFieldErrors(prev => {
+        const next = { ...prev };
+        delete next[name];
+        return next;
+      });
+    }
+    if (submitError) setSubmitError("");
+  }
+
+  function validateClient() {
+    const errors = {};
+    if (!selectedTopicId) {
+      errors.topicId = "Vui lòng chọn 1 chủ đề hoặc môn học.";
+    }
+    if (!content.trim()) {
+      errors.content = "Vui lòng nhập nội dung bài viết.";
+    }
+    const hasUrl = Boolean(attachment.url?.trim());
+    if ((hasUrl || selectedKind === "Tài liệu") && !safeUrl(attachment.url)) {
+      errors.attachment = "Liên kết tài liệu cần bắt đầu bằng https:// hoặc http://.";
+    } else if (hasUrl && (!attachment.name.trim() || !attachment.source.trim())) {
+      errors.attachment = "Vui lòng ghi đầy đủ tên và nguồn tài liệu.";
+    }
+    return errors;
+  }
+
+  async function handleSubmit(event) {
+    event.preventDefault();
+    // Khóa ngay bằng ref để chặn tạo trùng bài viết khi người dùng bấm liên tục
+    if (submittingRef.current) return;
+
+    if (!currentUser) {
+      setSubmitError("Bạn cần đăng nhập trước khi đăng hoặc chỉnh sửa bài viết.");
+      return;
+    }
+
+    const clientErrors = validateClient();
+    if (Object.keys(clientErrors).length > 0) {
+      setFieldErrors(clientErrors);
+      setSubmitError(Object.values(clientErrors)[0]);
+      return;
+    }
+
+    submittingRef.current = true;
+    setSubmitting(true);
+    setFieldErrors({});
+    setSubmitError("");
+
+    const cleanAttachment = attachment.url?.trim()
+      ? {
+          name: attachment.name.trim(),
+          url: safeUrl(attachment.url),
+          source: attachment.source.trim(),
+        }
+      : null;
+
+    const payload = {
+      topicId: selectedTopicId,
+      kind: selectedKind,
+      title: title.trim(),
+      content: content.trim(),
+      attachment: cleanAttachment,
+    };
+
+    try {
+      const saved = isEditing
+        ? await postService.updatePost(post.id, payload)
+        : await postService.createPost(payload);
+      onSaved?.(saved, isEditing);
+    } catch (err) {
+      if (isPostServiceError(err)) {
+        if (err.fieldErrors) setFieldErrors(err.fieldErrors);
+        setSubmitError(err.message);
+      } else {
+        setSubmitError("Có lỗi xảy ra khi lưu bài viết. Vui lòng thử lại.");
+      }
+    } finally {
+      submittingRef.current = false;
+      setSubmitting(false);
+    }
+  }
+
+  const safeClose = submitting ? () => {} : onClose;
+
+  return (
+    <Modal
+      title={isEditing ? "Chỉnh sửa bài viết" : "Tạo bài viết mới"}
+      onClose={safeClose}
+    >
+      <form noValidate onSubmit={handleSubmit} className="form-stack">
+        {!currentUser ? (
+          <div className="notice" role="alert">
+            <strong>Bạn chưa đăng nhập.</strong>
+            <p>
+              Vui lòng đăng nhập (hoặc chọn tài khoản thử nghiệm ở thanh phía trên) để{" "}
+              {isEditing ? "chỉnh sửa" : "đăng"} bài viết.
+            </p>
+          </div>
+        ) : notAuthorWhileEditing ? (
+          <div className="form-error" role="alert">
+            Tài khoản hiện tại không phải tác giả bài viết nên hệ thống sẽ từ chối lưu thay đổi.
+          </div>
+        ) : (
+          <div className="person">
+            <Avatar user={currentUser} />
+            <span>
+              <strong>{currentUser.name}</strong>
+              <small>Bài viết sẽ hiển thị công khai trong chủ đề đã chọn</small>
+            </span>
+          </div>
+        )}
+
+        <label>
+          Môn học / chủ đề
+          {topicsLoading ? (
+            <input value="Đang tải danh sách chủ đề..." disabled readOnly />
+          ) : topicsError ? (
+            <div className="stack">
+              <span className="field-error">{topicsError}</span>
+              <button
+                type="button"
+                className="button secondary"
+                onClick={() => setTopicRetryTick(v => v + 1)}
+              >
+                <RotateCw size={15} /> Tải lại chủ đề
+              </button>
+            </div>
+          ) : (
+            <select
+              name="topicId"
+              className={fieldErrors.topicId ? "field-invalid" : ""}
+              value={selectedTopicId}
+              disabled={submitting || !currentUser}
+              onChange={event => {
+                setSelectedTopicId(event.target.value);
+                clearFieldError("topicId");
+              }}
+              aria-invalid={Boolean(fieldErrors.topicId)}
+            >
+              <option value="">Chọn môn học / chủ đề</option>
+              {topics.map(topic => (
+                <option key={topic.id} value={topic.id}>
+                  {topic.name}
+                </option>
+              ))}
+            </select>
+          )}
+          {fieldErrors.topicId ? (
+            <span className="field-error" role="alert">
+              {fieldErrors.topicId}
+            </span>
+          ) : null}
+        </label>
+
+        <label>
+          Loại bài viết
+          <select
+            name="kind"
+            value={selectedKind}
+            disabled={submitting || !currentUser}
+            onChange={event => {
+              setSelectedKind(event.target.value);
+              clearFieldError("attachment");
+            }}
+          >
+            {POST_KINDS.map(value => (
+              <option key={value} value={value}>
+                {value}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label>
+          Tiêu đề <small className="muted">(tùy chọn)</small>
+          <input
+            name="title"
+            maxLength={160}
+            value={title}
+            disabled={submitting || !currentUser}
+            onChange={event => {
+              setTitle(event.target.value);
+              clearFieldError("title");
+            }}
+            placeholder="Tóm tắt ngắn gọn điều bạn muốn trao đổi..."
+          />
+        </label>
+
+        <label>
+          Nội dung
+          <textarea
+            name="content"
+            rows={5}
+            maxLength={6000}
+            className={fieldErrors.content ? "field-invalid" : ""}
+            value={content}
+            disabled={submitting || !currentUser}
+            onChange={event => {
+              setContent(event.target.value);
+              clearFieldError("content");
+            }}
+            placeholder="Mô tả rõ vướng mắc, cách bạn đã thử hoặc kiến thức muốn chia sẻ..."
+            aria-invalid={Boolean(fieldErrors.content)}
+          />
+          {fieldErrors.content ? (
+            <span className="field-error" role="alert">
+              {fieldErrors.content}
+            </span>
+          ) : null}
+        </label>
+
+        <fieldset
+          className="fieldset-reset"
+          disabled={submitting || !currentUser}
+        >
+          <AttachmentFields
+            value={attachment}
+            required={selectedKind === "Tài liệu"}
+            onChange={next => {
+              setAttachment(next);
+              clearFieldError("attachment");
+            }}
+          />
+        </fieldset>
+        {fieldErrors.attachment ? (
+          <span className="field-error" role="alert">
+            {fieldErrors.attachment}
+          </span>
+        ) : null}
+
+        {submitError ? (
+          <p className="form-error" role="alert">
+            {submitError}
+          </p>
+        ) : null}
+
+        <div className="button-row">
+          <button
+            type="button"
+            className="button secondary"
+            disabled={submitting}
+            onClick={safeClose}
+          >
+            Hủy
+          </button>
+          <button
+            type="submit"
+            className="button"
+            disabled={submitting || !currentUser || topicsLoading || Boolean(topicsError)}
+          >
+            <Send size={17} />
+            {submitting
+              ? isEditing
+                ? "Đang lưu..."
+                : "Đang đăng bài..."
+              : isEditing
+                ? "Lưu thay đổi"
+                : "Đăng bài"}
+          </button>
+        </div>
       </form>
-    </section>
-  </>;
+    </Modal>
+  );
+}
+
+export function PostDetailView({
+  postId,
+  currentUser,
+  refreshVersion = 0,
+  onEdit,
+  onDelete,
+  onSaveToPlan,
+  onReport,
+}) {
+  const [state, setState] = useState({
+    loading: true,
+    error: "",
+    status: null,
+    post: null,
+  });
+  const [retryTick, setRetryTick] = useState(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    setState({ loading: true, error: "", status: null, post: null });
+
+    async function loadDetail() {
+      try {
+        const result = await postService.getPostById(postId);
+        if (cancelled) return;
+        setState({
+          loading: false,
+          error: "",
+          status: result.status,
+          post: result.post,
+        });
+      } catch (err) {
+        if (cancelled) return;
+        setState({
+          loading: false,
+          error: isPostServiceError(err)
+            ? err.message
+            : "Không thể tải chi tiết bài viết. Vui lòng thử lại.",
+          status: null,
+          post: null,
+        });
+      }
+    }
+
+    loadDetail();
+    return () => {
+      cancelled = true;
+    };
+  }, [postId, refreshVersion, retryTick]);
+
+  if (state.loading) {
+    return (
+      <>
+        <a className="back-link" href="#home">
+          <ArrowLeft size={17} /> Về bảng tin
+        </a>
+        <PostSkeletonList count={1} />
+      </>
+    );
+  }
+
+  if (state.error) {
+    return (
+      <>
+        <a className="back-link" href="#home">
+          <ArrowLeft size={17} /> Về bảng tin
+        </a>
+        <section className="card section stack" role="alert">
+          <div className="form-error">{state.error}</div>
+          <div className="button-row">
+            <button
+              type="button"
+              className="button secondary"
+              onClick={() => setRetryTick(v => v + 1)}
+            >
+              <RotateCw size={16} /> Thử lại
+            </button>
+            <a className="button" href="#home">
+              Về bảng tin
+            </a>
+          </div>
+        </section>
+      </>
+    );
+  }
+
+  if (state.status === POST_STATUS.DELETED) {
+    return (
+      <>
+        <a className="back-link" href="#home">
+          <ArrowLeft size={17} /> Về bảng tin
+        </a>
+        <Empty icon={AlertCircle} title="Bài viết này đã bị xóa">
+          <p>
+            Bài viết đã được tác giả gỡ bỏ nên nội dung không còn hiển thị công khai.
+          </p>
+          <a className="button" href="#home">
+            Về bảng tin
+          </a>
+        </Empty>
+      </>
+    );
+  }
+
+  if (state.status !== POST_STATUS.OK || !state.post) {
+    return (
+      <>
+        <a className="back-link" href="#home">
+          <ArrowLeft size={17} /> Về bảng tin
+        </a>
+        <Empty title="Không tìm thấy bài viết">
+          <p>Đường dẫn không tồn tại hoặc bài viết không còn khả dụng.</p>
+          <a className="button" href="#home">
+            Về bảng tin
+          </a>
+        </Empty>
+      </>
+    );
+  }
+
+  const { post } = state;
+
+  return (
+    <>
+      <a
+        className="back-link"
+        href={post.topic_id ? `#topic/${post.topic_id}` : "#home"}
+      >
+        <ArrowLeft size={17} /> Về bảng tin chủ đề
+      </a>
+
+      <PostCard
+        post={post}
+        currentUser={currentUser}
+        detail
+        onEdit={onEdit}
+        onDelete={onDelete}
+        onSaveToPlan={onSaveToPlan}
+        onReport={onReport}
+      />
+
+      {/* Chừa sẵn vị trí hiển thị bình luận và danh sách link tài liệu tham khảo cho giai đoạn sau */}
+      <section className="card section stack placeholder-slot">
+        <h2>Bình luận & Tài liệu tham khảo</h2>
+        <p className="muted">
+          Khu vực trao đổi bình luận và tổng hợp link tài liệu sẽ được gắn tại đây.
+        </p>
+      </section>
+    </>
+  );
+}
+
+export function DeletePostDialog({ post, onDeleted, onClose }) {
+  const [deleting, setDeleting] = useState(false);
+  const [error, setError] = useState("");
+  const deletingRef = useRef(false);
+
+  async function handleConfirm() {
+    // Khóa thao tác xác nhận khi đang xử lý để tránh gửi yêu cầu xóa nhiều lần
+    if (deletingRef.current) return;
+    deletingRef.current = true;
+    setDeleting(true);
+    setError("");
+
+    try {
+      const result = await postService.softDeletePost(post.id);
+      onDeleted?.(result);
+    } catch (err) {
+      setError(
+        isPostServiceError(err)
+          ? err.message
+          : "Không thể xóa bài viết. Vui lòng thử lại."
+      );
+    } finally {
+      deletingRef.current = false;
+      setDeleting(false);
+    }
+  }
+
+  const safeClose = deleting ? () => {} : onClose;
+
+  return (
+    <Modal title="Xóa bài viết?" onClose={safeClose}>
+      <div className="form-stack">
+        <p>
+          {post.title
+            ? `Bạn có chắc muốn xóa bài viết “${post.title}”?`
+            : "Bạn có chắc muốn xóa bài viết này?"}
+        </p>
+        <p className="muted small">
+          Bài viết sẽ bị ẩn khỏi danh sách công khai và không thể khôi phục trên giao diện.
+        </p>
+        {error ? (
+          <p className="form-error" role="alert">
+            {error}
+          </p>
+        ) : null}
+        <div className="button-row">
+          <button
+            type="button"
+            className="button secondary"
+            disabled={deleting}
+            onClick={safeClose}
+          >
+            Hủy
+          </button>
+          <button
+            type="button"
+            className="button danger"
+            disabled={deleting}
+            onClick={handleConfirm}
+          >
+            {deleting ? "Đang xóa..." : "Xác nhận xóa"}
+          </button>
+        </div>
+      </div>
+    </Modal>
+  );
 }
 
 export function SavePostDialog({ post, plans, onSave, onClose }) {
-  const [id, setId] = useState(plans.find(plan => plan.topicId === post.topicId)?.id || plans[0]?.id || "");
-  return <Modal title="Lưu vào kế hoạch học tập" onClose={onClose}>
-    <div className="form-stack"><p className="muted">{post.title}</p>
-      {plans.length ? <form className="form-stack" onSubmit={event => { event.preventDefault(); onSave(id, post.id); }}>
-        <label>Chọn kế hoạch<select value={id} onChange={event => setId(event.target.value)} required>{plans.map(plan => <option key={plan.id} value={plan.id}>{plan.name}</option>)}</select></label>
-        <button className="button" type="submit"><BookmarkPlus size={17} /> Lưu bài viết</button>
-      </form> : <p>Bạn cần tạo kế hoạch trước khi lưu bài viết.</p>}
-      <a className="button secondary" href={`#plans/new/${post.topicId}`} onClick={onClose}>Tạo kế hoạch mới</a>
-    </div>
-  </Modal>;
+  const postTopicId = post.topic_id || post.topicId || "";
+  const [id, setId] = useState(
+    plans.find(plan => plan.topicId === postTopicId)?.id || plans[0]?.id || ""
+  );
+
+  return (
+    <Modal title="Lưu vào kế hoạch học tập" onClose={onClose}>
+      <div className="form-stack">
+        <p className="muted">{post.title || "Bài viết cộng đồng"}</p>
+        {plans.length ? (
+          <form
+            className="form-stack"
+            onSubmit={event => {
+              event.preventDefault();
+              onSave(id, post.id);
+            }}
+          >
+            <label>
+              Chọn kế hoạch
+              <select
+                value={id}
+                onChange={event => setId(event.target.value)}
+                required
+              >
+                {plans.map(plan => (
+                  <option key={plan.id} value={plan.id}>
+                    {plan.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button className="button" type="submit">
+              <BookmarkPlus size={17} /> Lưu bài viết
+            </button>
+          </form>
+        ) : (
+          <p>Bạn cần tạo kế hoạch trước khi lưu bài viết.</p>
+        )}
+        <a
+          className="button secondary"
+          href={`#plans/new/${postTopicId}`}
+          onClick={onClose}
+        >
+          Tạo kế hoạch mới
+        </a>
+      </div>
+    </Modal>
+  );
 }
