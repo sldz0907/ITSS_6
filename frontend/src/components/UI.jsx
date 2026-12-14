@@ -20,9 +20,16 @@ export function TopicLink({ id }) {
 export function Attachment({ value }) {
   const url = safeUrl(value?.url);
   if (!url) return null;
+  const host = new URL(url).hostname;
   return <a className="attachment" href={url} target="_blank" rel="noopener noreferrer">
-    <span className="attachment-icon"><BookOpen size={20} /></span>
-    <span><strong>{value.name || "Tài liệu tham khảo"}</strong><small>{value.source || new URL(url).hostname}</small></span>
+    <span className="attachment-icon"><BookOpen size={19} /></span>
+    <span className="attachment-meta">
+      <strong>{value.name || "Tài liệu tham khảo"}</strong>
+      <small>
+        {value.source ? <span>{value.source}</span> : null}
+        <span className="attachment-host">{host}</span>
+      </small>
+    </span>
     <ExternalLink size={16} />
   </a>;
 }
