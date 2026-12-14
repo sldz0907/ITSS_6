@@ -1,8 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { createHash } from "node:crypto";
 import bcrypt from "bcryptjs";
-import { pool } from "./pool.js";
+import { databaseSchema, pool } from "./pool.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -164,26 +165,81 @@ const SEED_POSTS = [
   },
 ];
 
-async function runSeed() {
-  if (!String(process.env.DATABASE_URL || "").trim()) {
-    throw new Error("Thiếu biến môi trường DATABASE_URL trong backend/.env.");
+const DEMO_STUDENTS = [
+  { ...SEED_USERS[0], email: "demo-a@cunghoc.example", passwordEnv: "DEMO_STUDENT_A_PASSWORD" },
+  { ...SEED_USERS[1], email: "demo-b@cunghoc.example", passwordEnv: "DEMO_STUDENT_B_PASSWORD" },
+];
+
+function readSeedAccounts() {
+  const connectionString = String(process.env.DATABASE_URL || "").trim();
+  let hostname;
+  try {
+    hostname = new URL(connectionString).hostname;
+  } catch {
+    throw new Error("Cần cấu hình DATABASE_URL là một URI PostgreSQL hợp lệ.");
   }
+
+  const isLoopback = ["localhost", "127.0.0.1", "[::1]"].includes(hostname);
+  const explicitDemo = DEMO_STUDENTS.some(user => Boolean(process.env[user.passwordEnv]));
+  const useLocalFixtures = isLoopback && process.env.NODE_ENV !== "production" && !explicitDemo;
+  if (useLocalFixtures) {
+    return { useLocalFixtures, accounts: SEED_USERS.map(user => ({ ...user, password: "123456" })) };
+  }
+
+  if (!databaseSchema || databaseSchema === "public") {
+    throw new Error("Dữ liệu demo trực tuyến cần DB_SCHEMA riêng, ví dụ cunghoc_a.");
+  }
+  const accounts = DEMO_STUDENTS.map(user => {
+    const password = process.env[user.passwordEnv] || "";
+    if (password.trim().length < 16 || Buffer.byteLength(password, "utf8") > 72) {
+      throw new Error(`${user.passwordEnv} cần ít nhất 16 ký tự và tối đa 72 byte.`);
+    }
+    return { ...user, password };
+  });
+  if (accounts[0].password === accounts[1].password) {
+    throw new Error("Hai tài khoản demo phải dùng mật khẩu khác nhau.");
+  }
+  return { useLocalFixtures, accounts };
+}
+
+function demoFixtureId(id) {
+  // Demo fixtures must not attach to records installed by the legacy local seed.
+  const hex = createHash("sha256").update(`cung-hoc-a-demo:${id}`).digest("hex");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
+
+async function seedData(client, accounts, useLocalFixtures) {
   const schemaSql = fs.readFileSync(path.join(__dirname, "schema.sql"), "utf8");
-  await pool.query(schemaSql);
+  if (databaseSchema) {
+    await client.query(`create schema if not exists "${databaseSchema}"`);
+  }
+  await client.query(schemaSql);
+  const userIds = new Map();
+  const fixtureId = useLocalFixtures ? id => id : demoFixtureId;
 
-  const passwordHash = await bcrypt.hash("123456", 10);
-
-  for (const user of SEED_USERS) {
-    await pool.query(
-      `insert into users (id, email, password_hash, display_name, role, initials, color)
-       values ($1, $2, $3, $4, $5, $6, $7)
+  for (const user of accounts) {
+    const passwordHash = await bcrypt.hash(user.password, 10);
+    await client.query(
+      `insert into users (email, password_hash, display_name, role, initials, color)
+       values ($1, $2, $3, $4, $5, $6)
        on conflict (email) do nothing`,
-      [user.id, user.email, passwordHash, user.display_name, user.role, user.initials, user.color]
+      [user.email, passwordHash, user.display_name, user.role, user.initials, user.color]
     );
+    const { rows: [storedUser] } = await client.query(
+      "select id, role, password_hash from users where email = $1",
+      [user.email]
+    );
+    if (!storedUser) {
+      throw new Error(`Không xác định được tài khoản mẫu ${user.email}.`);
+    }
+    if (!useLocalFixtures && (storedUser.role !== "student" || !(await bcrypt.compare(user.password, storedUser.password_hash)))) {
+      throw new Error(`Tài khoản ${user.email} đã tồn tại với quyền hoặc thông tin đăng nhập khác.`);
+    }
+    userIds.set(user.id, storedUser.id);
   }
 
   for (const topic of SEED_TOPICS) {
-    await pool.query(
+    await client.query(
       `insert into topics (id, name, short, color, description)
        values ($1, $2, $3, $4, $5)
        on conflict (id) do nothing`,
@@ -199,11 +255,12 @@ async function runSeed() {
     [SEED_USERS[2].id, "web"],
   ];
   for (const [userId, topicId] of initialFollows) {
-    await pool.query(
+    if (!userIds.has(userId)) continue;
+    await client.query(
       `insert into topic_follows (user_id, topic_id)
        values ($1, $2)
        on conflict (user_id, topic_id) do nothing`,
-      [userId, topicId]
+      [userIds.get(userId), topicId]
     );
   }
 
@@ -215,13 +272,13 @@ async function runSeed() {
       url: post.source_url,
       source: post.source_name,
     };
-    await pool.query(
+    await client.query(
       `insert into posts (id, author_id, topic_id, kind, title, content, source_name, source_url, attachment, created_at, updated_at)
        values ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $10)
        on conflict (id) do nothing`,
       [
-        post.id,
-        post.author_id,
+        fixtureId(post.id),
+        userIds.get(post.author_id),
         post.topic_id,
         post.kind,
         post.title,
@@ -234,14 +291,14 @@ async function runSeed() {
     );
   }
 
-  await pool.query(
+  await client.query(
     `insert into comments (id, post_id, author_id, content, source_name, source_url, created_at)
      values ($1, $2, $3, $4, $5, $6, $7)
      on conflict (id) do nothing`,
     [
-      "bbbb1111-1111-4111-8111-111111111101",
-      SEED_POSTS[0].id,
-      SEED_USERS[1].id,
+      fixtureId("bbbb1111-1111-4111-8111-111111111101"),
+      fixtureId(SEED_POSTS[0].id),
+      userIds.get(SEED_USERS[1].id),
       "Nếu danh sách đã có sẵn trong state thì bạn tính trực tiếp biến đã lọc ngay trong thân component, không cần useEffect đâu. Cách này vừa bỏ được 1 nhịp render thừa vừa tránh nhấp nháy loading.",
       "React Docs — You Might Not Need an Effect",
       "https://react.dev/learn/you-might-not-need-an-effect",
@@ -249,63 +306,85 @@ async function runSeed() {
     ]
   );
 
-  await pool.query(
+  await client.query(
     `insert into comments (id, post_id, author_id, content, created_at)
      values ($1, $2, $3, $4, $5)
      on conflict (id) do nothing`,
     [
-      "bbbb1111-1111-4111-8111-111111111102",
-      SEED_POSTS[2].id,
-      SEED_USERS[0].id,
+      fixtureId("bbbb1111-1111-4111-8111-111111111102"),
+      fixtureId(SEED_POSTS[2].id),
+      userIds.get(SEED_USERS[0].id),
       "Mình hay gửi 4 byte độ dài gói tin ở đầu thông điệp rồi đọc vòng lặp cho đủ số byte đó. Làm vậy tránh được lỗi cắt giữa chừng khi chuỗi có ký tự xuống dòng.",
       new Date(now - 60 * 60000).toISOString(),
     ]
   );
 
-  const planMinhAnhId = "cccc1111-1111-4111-8111-111111111101";
-  const planDucHuyId = "cccc2222-2222-4222-8222-222222222202";
+  const planMinhAnhId = fixtureId("cccc1111-1111-4111-8111-111111111101");
+  const planDucHuyId = fixtureId("cccc2222-2222-4222-8222-222222222202");
 
-  await pool.query(
+  await client.query(
     `insert into plans (id, owner_id, topic_id, title, goal)
      values ($1, $2, 'web', 'Xây website đầu tiên', 'Nắm chắc luồng HTTP Request – Response và quản lý state React gọn gàng.')
      on conflict (id) do nothing`,
-    [planMinhAnhId, SEED_USERS[0].id]
+    [planMinhAnhId, userIds.get(SEED_USERS[0].id)]
   );
-  await pool.query(
+  await client.query(
     `insert into plans (id, owner_id, topic_id, title, goal)
      values ($1, $2, 'network', 'Làm chủ lập trình TCP Socket', 'Hiểu cơ chế đóng gói thông điệp và xử lý nhiều kết nối đồng thời.')
      on conflict (id) do nothing`,
-    [planDucHuyId, SEED_USERS[1].id]
+    [planDucHuyId, userIds.get(SEED_USERS[1].id)]
   );
 
-  await pool.query(
+  await client.query(
     `insert into plan_tasks (id, plan_id, text, due, done)
      values
-       ('dddd1111-1111-4111-8111-111111111101', $1, 'Ôn lại HTML ngữ nghĩa và bố cục Grid', '', true),
-       ('dddd1111-1111-4111-8111-111111111102', $1, 'Thực hành gửi request và đọc response', '', false),
-       ('dddd2222-2222-4222-8222-222222222201', $2, 'Đọc lại cơ chế bắt tay 3 bước TCP', '', true)
+       ($3, $1, 'Ôn lại HTML ngữ nghĩa và bố cục Grid', '', true),
+       ($4, $1, 'Thực hành gửi request và đọc response', '', false),
+       ($5, $2, 'Đọc lại cơ chế bắt tay 3 bước TCP', '', true)
      on conflict (id) do nothing`,
-    [planMinhAnhId, planDucHuyId]
+    [
+      planMinhAnhId,
+      planDucHuyId,
+      fixtureId("dddd1111-1111-4111-8111-111111111101"),
+      fixtureId("dddd1111-1111-4111-8111-111111111102"),
+      fixtureId("dddd2222-2222-4222-8222-222222222201"),
+    ]
   );
 
-  await pool.query(
+  await client.query(
     `insert into plan_saved_posts (id, plan_id, post_id, title, topic_id, source_name, source_url)
      values ($1, $2, $3, $4, 'web', 'MDN Web Docs', 'https://developer.mozilla.org/en-US/docs/Web/HTTP/Overview')
      on conflict (plan_id, post_id) do nothing`,
     [
-      "eeee1111-1111-4111-8111-111111111101",
+      fixtureId("eeee1111-1111-4111-8111-111111111101"),
       planMinhAnhId,
-      SEED_POSTS[1].id,
+      fixtureId(SEED_POSTS[1].id),
       SEED_POSTS[1].title,
     ]
   );
-
-  console.log("Đã khởi tạo schema và nạp dữ liệu mẫu Cùng Học A thành công.");
-  await pool.end();
 }
 
-runSeed().catch(async err => {
-  console.error("Lỗi khi chạy seed dữ liệu:", err);
-  await pool.end().catch(() => {});
-  process.exit(1);
-});
+async function runSeed() {
+  const { accounts, useLocalFixtures } = readSeedAccounts();
+  const client = await pool.connect();
+  try {
+    await client.query("begin");
+    await seedData(client, accounts, useLocalFixtures);
+    await client.query("commit");
+  } catch (error) {
+    await client.query("rollback").catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
+  console.log(`Đã khởi tạo schema và nạp dữ liệu mẫu Cùng Học A cho ${accounts.length} tài khoản.`);
+}
+
+try {
+  await runSeed();
+} catch (error) {
+  console.error("Lỗi khi chạy seed dữ liệu:", error.code || error.message);
+  process.exitCode = 1;
+} finally {
+  await pool.end();
+}

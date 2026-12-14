@@ -2,6 +2,7 @@ import "dotenv/config";
 import cors from "cors";
 import express from "express";
 import { query } from "./db/pool.js";
+import { getJwtSecret } from "./middleware/auth.js";
 import { errorHandler } from "./middleware/errorHandler.js";
 import authRoutes from "./routes/authRoutes.js";
 import commentRoutes from "./routes/commentRoutes.js";
@@ -75,6 +76,7 @@ const isMainModule =
   import.meta.url.endsWith(process.argv[1].replaceAll("\\", "/").split("/").pop());
 
 if (isMainModule) {
+  getJwtSecret();
   const port = Number(process.env.PORT) || 4000;
   const app = createApp();
   app.listen(port, () => {

@@ -5,7 +5,11 @@ import { ApiError, ERROR_CODES, toPublicUser } from "../utils/errors.js";
 const DEFAULT_JWT_SECRET = "cung-hoc-dev-jwt-secret-change-in-production";
 
 export function getJwtSecret() {
-  return process.env.JWT_SECRET || DEFAULT_JWT_SECRET;
+  const secret = process.env.JWT_SECRET;
+  if (process.env.NODE_ENV === "production" && (!secret || secret.length < 32 || secret === DEFAULT_JWT_SECRET)) {
+    throw new Error("Production cần JWT_SECRET riêng có ít nhất 32 ký tự.");
+  }
+  return secret || DEFAULT_JWT_SECRET;
 }
 
 export function signUserToken(user) {
