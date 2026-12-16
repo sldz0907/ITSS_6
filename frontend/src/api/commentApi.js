@@ -19,4 +19,16 @@ export const commentApi = {
       method: "DELETE",
     });
   },
+
+  async toggleAccept(commentId) {
+    return apiRequest(`/api/comments/${encodeURIComponent(commentId)}/accept`, {
+      method: "PATCH",
+    });
+  },
+
+  async toggleHelpful(commentId) {
+    return apiRequest(`/api/comments/${encodeURIComponent(commentId)}/helpful`, {
+      method: "POST",
+    });
+  },
 };

@@ -71,11 +71,22 @@ export const planApi = {
     return data.plan;
   },
 
-  async savePostToPlan(planId, postId) {
+  async savePostToPlan(planId, postId, personalNote = "") {
     const data = await apiRequest(`/api/plans/${encodeURIComponent(planId)}/saved-posts`, {
       method: "POST",
-      body: { postId },
+      body: { postId, personalNote },
     });
+    return data.plan;
+  },
+
+  async updateSavedPostNote(planId, postId, personalNote) {
+    const data = await apiRequest(
+      `/api/plans/${encodeURIComponent(planId)}/saved-posts/${encodeURIComponent(postId)}`,
+      {
+        method: "PATCH",
+        body: { personalNote },
+      }
+    );
     return data.plan;
   },
 

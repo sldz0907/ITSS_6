@@ -28,12 +28,20 @@ function formatPostRow(row) {
     },
     topic_id: String(row.topic_id),
     topic_name: String(row.topic_name || ""),
+    topic_short: String(row.topic_short || ""),
+    course_code: String(row.course_code || ""),
     kind: row.kind || "Câu hỏi",
+    academic_year: String(row.academic_year || "2025-2026"),
     title: row.title || "",
     content: row.content || "",
     source_name: row.source_name || attachment?.source || null,
     source_url: row.source_url || attachment?.url || null,
     attachment,
+    like_count: Number(row.like_count || 0),
+    liked_by_me: Boolean(row.liked_by_me),
+    liked_by_users: Array.isArray(row.liked_by_users) ? row.liked_by_users : [],
+    comment_count: Number(row.comment_count || 0),
+    has_accepted_answer: Boolean(row.has_accepted_answer),
     is_hidden: Boolean(row.is_hidden),
     created_at: row.created_at instanceof Date ? row.created_at.toISOString() : row.created_at,
     updated_at: row.updated_at instanceof Date ? row.updated_at.toISOString() : row.updated_at,
@@ -47,6 +55,8 @@ function validatePostPayload(body = {}) {
   const content = typeof body.content === "string" ? body.content.trim() : "";
   const topicId = String(body.topicId || body.topic_id || "").trim();
   const kind = POST_KINDS.includes(body.kind) ? body.kind : "Câu hỏi";
+  const rawYear = String(body.academicYear || body.academic_year || "2025-2026").trim();
+  const academicYear = /^\d{4}-\d{4}$/.test(rawYear) ? rawYear : "2025-2026";
 
   if (!content) {
     fieldErrors.content = "Vui lòng nhập nội dung bài viết.";
@@ -84,13 +94,66 @@ function validatePostPayload(body = {}) {
       }
     : null;
 
-  return { title, content, topicId, kind, attachment };
+  return { title, content, topicId, kind, academicYear, attachment };
+}
+
+export async function getSimilarPosts(req, res, next) {
+  try {
+    const rawQ = String(req.query.q || "").trim();
+    const topicId = String(req.query.topicId || "").trim();
+    if (rawQ.length < 3) {
+      return res.json({ items: [] });
+    }
+
+    const words = rawQ
+      .split(/\s+/)
+      .map(w => w.trim())
+      .filter(w => w.length >= 2)
+      .slice(0, 5);
+
+    if (words.length === 0) {
+      return res.json({ items: [] });
+    }
+
+    const params = [];
+    const wordClauses = words.map(w => {
+      params.push(`%${w}%`);
+      return `(p.title ilike $${params.length} or p.content ilike $${params.length})`;
+    });
+
+    let topicBoost = "0";
+    if (topicId) {
+      params.push(topicId);
+      topicBoost = `case when p.topic_id = $${params.length} then 1 else 0 end`;
+    }
+
+    const { rows } = await query(
+      `select p.id, p.title, p.kind, p.topic_id, p.academic_year, p.created_at,
+              t.name as topic_name, t.short as topic_short, t.course_code,
+              (select count(*)::int from comments c where c.post_id = p.id and c.deleted_at is null) as comment_count,
+              exists(select 1 from comments c where c.post_id = p.id and c.deleted_at is null and c.is_accepted = true) as has_accepted_answer
+         from posts p
+         join topics t on t.id = p.topic_id
+        where p.deleted_at is null
+          and p.is_hidden = false
+          and (${wordClauses.join(" or ")})
+        order by ${topicBoost} desc, p.created_at desc
+        limit 5`,
+      params
+    );
+
+    return res.json({ items: rows });
+  } catch (err) {
+    return next(err);
+  }
 }
 
 export async function listPosts(req, res, next) {
   try {
     const tab = String(req.query.tab || "all").trim();
     const topicId = String(req.query.topicId || "").trim();
+    const academicYear = String(req.query.academicYear || "").trim();
+    const courseCode = String(req.query.courseCode || "").trim();
     const keyword = String(req.query.q || "").trim();
     const hasSource = req.query.hasSource === "true" || tab === "resources";
     const page = Math.max(1, Number(req.query.page) || 1);
@@ -103,6 +166,16 @@ export async function listPosts(req, res, next) {
     if (topicId) {
       params.push(topicId);
       where.push(`p.topic_id = $${params.length}`);
+    }
+
+    if (academicYear) {
+      params.push(academicYear);
+      where.push(`p.academic_year = $${params.length}`);
+    }
+
+    if (courseCode) {
+      params.push(courseCode);
+      where.push(`(t.course_code ilike $${params.length} or t.short ilike $${params.length})`);
     }
 
     if (tab === "for-you" && !topicId && !keyword) {
@@ -147,11 +220,14 @@ export async function listPosts(req, res, next) {
 
     if (keyword) {
       params.push(`%${keyword}%`);
-      where.push(`(p.title ilike $${params.length} or p.content ilike $${params.length})`);
+      where.push(`(p.title ilike $${params.length} or p.content ilike $${params.length} or t.name ilike $${params.length} or t.short ilike $${params.length} or t.course_code ilike $${params.length} or p.academic_year ilike $${params.length})`);
     }
 
     const baseWhere = where.join(" and ");
-    const countResult = await query(`select count(*)::int as total from posts p where ${baseWhere}`, params);
+    const countResult = await query(
+      `select count(*)::int as total from posts p join topics t on t.id = p.topic_id where ${baseWhere}`,
+      params
+    );
     const total = countResult.rows[0]?.total || 0;
 
     const listParams = [...params];
@@ -174,9 +250,25 @@ export async function listPosts(req, res, next) {
       paginationSql = `limit $${listParams.length - 1} offset $${listParams.length}`;
     }
 
+    const viewerId = req.user?.id || null;
+    listParams.push(viewerId);
+    const viewerParamIdx = listParams.length;
+
     const { rows } = await query(
       `select p.*, u.display_name as author_name, u.initials as author_initials,
-              u.color as author_color, u.role as author_role, t.name as topic_name
+              u.color as author_color, u.role as author_role,
+              t.name as topic_name, t.short as topic_short, t.course_code,
+              (select count(*)::int from post_likes pl where pl.post_id = p.id) as like_count,
+              case when $${viewerParamIdx}::uuid is not null
+                   then exists(select 1 from post_likes pl where pl.post_id = p.id and pl.user_id = $${viewerParamIdx}::uuid)
+                   else false end as liked_by_me,
+              coalesce(
+                (select json_agg(json_build_object('id', u2.id, 'name', u2.display_name, 'initials', u2.initials, 'color', u2.color) order by pl.created_at desc)
+                   from post_likes pl join users u2 on u2.id = pl.user_id where pl.post_id = p.id),
+                '[]'::json
+              ) as liked_by_users,
+              (select count(*)::int from comments c where c.post_id = p.id and c.deleted_at is null) as comment_count,
+              exists(select 1 from comments c where c.post_id = p.id and c.deleted_at is null and c.is_accepted = true) as has_accepted_answer
          from posts p
          join users u on u.id = p.author_id
          join topics t on t.id = p.topic_id
@@ -205,14 +297,27 @@ export async function getPostById(req, res, next) {
       throw new ApiError(404, ERROR_CODES.NOT_FOUND, "Không tìm thấy bài viết.");
     }
 
+    const viewerId = req.user?.id || null;
     const { rows } = await query(
       `select p.*, u.display_name as author_name, u.initials as author_initials,
-              u.color as author_color, u.role as author_role, t.name as topic_name
+              u.color as author_color, u.role as author_role,
+              t.name as topic_name, t.short as topic_short, t.course_code,
+              (select count(*)::int from post_likes pl where pl.post_id = p.id) as like_count,
+              case when $2::uuid is not null
+                   then exists(select 1 from post_likes pl where pl.post_id = p.id and pl.user_id = $2::uuid)
+                   else false end as liked_by_me,
+              coalesce(
+                (select json_agg(json_build_object('id', u2.id, 'name', u2.display_name, 'initials', u2.initials, 'color', u2.color) order by pl.created_at desc)
+                   from post_likes pl join users u2 on u2.id = pl.user_id where pl.post_id = p.id),
+                '[]'::json
+              ) as liked_by_users,
+              (select count(*)::int from comments c where c.post_id = p.id and c.deleted_at is null) as comment_count,
+              exists(select 1 from comments c where c.post_id = p.id and c.deleted_at is null and c.is_accepted = true) as has_accepted_answer
          from posts p
          join users u on u.id = p.author_id
          join topics t on t.id = p.topic_id
         where p.id = $1`,
-      [postId]
+      [postId, viewerId]
     );
 
     const found = rows[0];
@@ -235,8 +340,8 @@ export async function getPostById(req, res, next) {
 
 export async function createPost(req, res, next) {
   try {
-    const { title, content, topicId, kind, attachment } = validatePostPayload(req.body);
-    const { rows: topicRows } = await query("select id, name from topics where id = $1", [topicId]);
+    const { title, content, topicId, kind, academicYear, attachment } = validatePostPayload(req.body);
+    const { rows: topicRows } = await query("select id, name, short, course_code from topics where id = $1", [topicId]);
     if (topicRows.length === 0) {
       throw new ApiError(400, ERROR_CODES.VALIDATION_ERROR, "Môn học đã chọn không tồn tại.", {
         topicId: "Môn học đã chọn không tồn tại.",
@@ -245,13 +350,14 @@ export async function createPost(req, res, next) {
 
     // Luôn lấy author_id từ phiên đăng nhập đã xác thực, bỏ qua giá trị gửi từ client
     const { rows } = await query(
-      `insert into posts (author_id, topic_id, kind, title, content, source_name, source_url, attachment)
-       values ($1, $2, $3, $4, $5, $6, $7, $8::jsonb)
+      `insert into posts (author_id, topic_id, kind, academic_year, title, content, source_name, source_url, attachment)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb)
        returning *`,
       [
         req.user.id,
         topicId,
         kind,
+        academicYear,
         title,
         content,
         attachment?.source || null,
@@ -267,6 +373,12 @@ export async function createPost(req, res, next) {
       author_color: req.user.color,
       author_role: req.user.role,
       topic_name: topicRows[0].name,
+      topic_short: topicRows[0].short,
+      course_code: topicRows[0].course_code,
+      like_count: 0,
+      liked_by_me: false,
+      comment_count: 0,
+      has_accepted_answer: false,
     });
 
     return res.status(201).json({ post: created });
@@ -297,13 +409,14 @@ export async function updatePost(req, res, next) {
       throw new ApiError(403, ERROR_CODES.FORBIDDEN, "Bạn không có quyền chỉnh sửa bài viết của người khác.");
     }
 
-    const { title, content, topicId, kind, attachment } = validatePostPayload({
+    const { title, content, topicId, kind, academicYear, attachment } = validatePostPayload({
       ...req.body,
       kind: req.body?.kind ?? target.kind,
+      academicYear: req.body?.academicYear ?? target.academic_year,
       attachment: req.body?.attachment !== undefined ? req.body.attachment : target.attachment,
     });
 
-    const { rows: topicRows } = await query("select id, name from topics where id = $1", [topicId]);
+    const { rows: topicRows } = await query("select id, name, short, course_code from topics where id = $1", [topicId]);
     if (topicRows.length === 0) {
       throw new ApiError(400, ERROR_CODES.VALIDATION_ERROR, "Môn học đã chọn không tồn tại.", {
         topicId: "Môn học đã chọn không tồn tại.",
@@ -316,17 +429,19 @@ export async function updatePost(req, res, next) {
               content = $2,
               topic_id = $3,
               kind = $4,
-              source_name = $5,
-              source_url = $6,
-              attachment = $7::jsonb,
+              academic_year = $5,
+              source_name = $6,
+              source_url = $7,
+              attachment = $8::jsonb,
               updated_at = now()
-        where id = $8
+        where id = $9
         returning *`,
       [
         title,
         content,
         topicId,
         kind,
+        academicYear,
         attachment?.source || null,
         attachment?.url || null,
         attachment ? JSON.stringify(attachment) : null,
@@ -341,6 +456,8 @@ export async function updatePost(req, res, next) {
       author_color: req.user.color,
       author_role: req.user.role,
       topic_name: topicRows[0].name,
+      topic_short: topicRows[0].short,
+      course_code: topicRows[0].course_code,
     });
 
     return res.json({ post: updated });
@@ -379,6 +496,61 @@ export async function deletePost(req, res, next) {
     );
 
     return res.json({ id: rows[0].id, deleted_at: rows[0].deleted_at });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function togglePostLike(req, res, next) {
+  try {
+    const postId = String(req.params.id || "");
+    if (!isUuid(postId)) {
+      throw new ApiError(404, ERROR_CODES.NOT_FOUND, "Không tìm thấy bài viết.");
+    }
+
+    const { rows: existingPost } = await query(
+      "select id, deleted_at, is_hidden from posts where id = $1",
+      [postId]
+    );
+    const target = existingPost[0];
+    if (!target || target.deleted_at !== null || target.is_hidden) {
+      throw new ApiError(404, ERROR_CODES.NOT_FOUND, "Bài viết không khả dụng.");
+    }
+
+    const { rows: existingLike } = await query(
+      "select 1 from post_likes where post_id = $1 and user_id = $2",
+      [postId, req.user.id]
+    );
+
+    let liked = false;
+    if (existingLike.length > 0) {
+      await query("delete from post_likes where post_id = $1 and user_id = $2", [
+        postId,
+        req.user.id,
+      ]);
+      liked = false;
+    } else {
+      await query(
+        "insert into post_likes (post_id, user_id) values ($1, $2) on conflict do nothing",
+        [postId, req.user.id]
+      );
+      liked = true;
+    }
+
+    const { rows: likerRows } = await query(
+      `select u.id, u.display_name as name, u.initials, u.color
+         from post_likes pl
+         join users u on u.id = pl.user_id
+        where pl.post_id = $1
+        order by pl.created_at desc`,
+      [postId]
+    );
+
+    return res.json({
+      liked,
+      like_count: likerRows.length,
+      liked_by_users: likerRows,
+    });
   } catch (err) {
     return next(err);
   }

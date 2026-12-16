@@ -6,6 +6,7 @@ import { getJwtSecret } from "./middleware/auth.js";
 import { errorHandler } from "./middleware/errorHandler.js";
 import authRoutes from "./routes/authRoutes.js";
 import commentRoutes from "./routes/commentRoutes.js";
+import notificationRoutes from "./routes/notificationRoutes.js";
 import planRoutes from "./routes/planRoutes.js";
 import postRoutes from "./routes/postRoutes.js";
 import reportRoutes from "./routes/reportRoutes.js";
@@ -60,6 +61,7 @@ export function createApp() {
   app.use("/api/topics", topicRoutes);
   app.use("/api/posts", postRoutes);
   app.use("/api", commentRoutes);
+  app.use("/api/notifications", notificationRoutes);
   app.use("/api/plans", planRoutes);
   app.use("/api", reportRoutes);
 

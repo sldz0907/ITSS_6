@@ -1,10 +1,11 @@
 export const CURRENT_USER = { id: "minh-anh", name: "Minh Anh", initials: "MA", color: "purple", role: "Sinh viên" };
+export const ACADEMIC_YEARS = ["2025-2026", "2024-2025", "2023-2024"];
 export const TOPICS = [
-  { id: "web", name: "Công nghệ Web", short: "WEB", color: "blue", description: "Frontend, backend và những điều bạn học được khi xây dựng một website." },
-  { id: "network", name: "Lập trình mạng", short: "NET", color: "green", description: "Socket, giao thức mạng và cách các ứng dụng kết nối với nhau." },
-  { id: "database", name: "Cơ sở dữ liệu", short: "DB", color: "orange", description: "Thiết kế dữ liệu, SQL và tối ưu truy vấn qua các bài tập thực tế." },
-  { id: "oop", name: "Lập trình hướng đối tượng", short: "OOP", color: "purple", description: "Cùng tìm hiểu mô hình đối tượng, Java và các nguyên lý thiết kế." },
-  { id: "algorithm", name: "Cấu trúc dữ liệu & Giải thuật", short: "DSA", color: "pink", description: "Chia sẻ cách tư duy, lựa chọn cấu trúc dữ liệu và giải bài tập." },
+  { id: "web", name: "Công nghệ Web", short: "WEB", course_code: "IT4409", color: "blue", description: "Frontend, backend và những điều bạn học được khi xây dựng một website." },
+  { id: "network", name: "Lập trình mạng", short: "NET", course_code: "IT4060", color: "green", description: "Socket, giao thức mạng và cách các ứng dụng kết nối với nhau." },
+  { id: "database", name: "Cơ sở dữ liệu", short: "DB", course_code: "IT3090", color: "orange", description: "Thiết kế dữ liệu, SQL và tối ưu truy vấn qua các bài tập thực tế." },
+  { id: "oop", name: "Lập trình hướng đối tượng", short: "OOP", course_code: "IT3100", color: "purple", description: "Cùng tìm hiểu mô hình đối tượng, Java và các nguyên lý thiết kế." },
+  { id: "algorithm", name: "Cấu trúc dữ liệu & Giải thuật", short: "DSA", course_code: "IT3011", color: "pink", description: "Chia sẻ cách tư duy, lựa chọn cấu trúc dữ liệu và giải bài tập." },
 ];
 export const STORAGE_KEY = "cung-hoc-community-v2";
 export const topicById = id => TOPICS.find(topic => topic.id === id);

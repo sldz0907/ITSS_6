@@ -2,16 +2,22 @@ import React, { useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
   ArrowLeft,
+  Award,
   BookmarkPlus,
+  Calendar,
+  CheckCircle2,
+  Eye,
   FileText,
   Flag,
+  Lightbulb,
   MessageCircle,
   Pencil,
   RotateCw,
   Send,
+  ThumbsUp,
   Trash2,
 } from "lucide-react";
-import { dateLabel } from "../model.js";
+import { ACADEMIC_YEARS, dateLabel } from "../model.js";
 import { commentApi } from "../api/commentApi.js";
 import { isApiError, safeHttpsUrl } from "../api/httpClient.js";
 import { planApi } from "../api/planApi.js";
@@ -68,8 +74,40 @@ export function PostCard({
   onDelete,
   onSaveToPlan,
   onReport,
+  onPreview,
+  onRequireAuth,
   detail = false,
 }) {
+  const [liked, setLiked] = useState(Boolean(post.liked_by_me));
+  const [likeCount, setLikeCount] = useState(Number(post.like_count || 0));
+  const [likedUsers, setLikedUsers] = useState(Array.isArray(post.liked_by_users) ? post.liked_by_users : []);
+  const [showLikers, setShowLikers] = useState(false);
+  const [liking, setLiking] = useState(false);
+
+  useEffect(() => {
+    setLiked(Boolean(post.liked_by_me));
+    setLikeCount(Number(post.like_count || 0));
+    setLikedUsers(Array.isArray(post.liked_by_users) ? post.liked_by_users : []);
+  }, [post.id, post.liked_by_me, post.like_count, post.liked_by_users]);
+
+  async function handleToggleLike() {
+    if (!currentUser) {
+      onRequireAuth?.();
+      return;
+    }
+    if (liking) return;
+    setLiking(true);
+    try {
+      const res = await postApi.toggleLike(post.id);
+      setLiked(Boolean(res.liked));
+      setLikeCount(Number(res.like_count || 0));
+      if (Array.isArray(res.liked_by_users)) setLikedUsers(res.liked_by_users);
+    } catch {
+      // ignore transient error
+    } finally {
+      setLiking(false);
+    }
+  }
   // Chỉ hiển thị nút sửa/xóa khi người đang đăng nhập là chính tác giả và bài chưa xóa mềm
   const isOwner = Boolean(
     currentUser &&
@@ -134,9 +172,24 @@ export function PostCard({
       </header>
 
       <div className="post-body">
-        <span className={`post-type ${post.kind === "Câu hỏi" ? "question" : ""}`}>
-          {post.kind || "Câu hỏi"}
-        </span>
+        <div className="post-badges-row">
+          <span className={`post-type ${post.kind === "Câu hỏi" ? "question" : ""}`}>
+            {post.kind || "Câu hỏi"}
+          </span>
+          {post.course_code ? (
+            <span className="meta-pill mono" translate="no">{post.course_code}</span>
+          ) : null}
+          {post.academic_year ? (
+            <span className="meta-pill">
+              <Calendar size={12} /> {post.academic_year}
+            </span>
+          ) : null}
+          {post.has_accepted_answer ? (
+            <span className="meta-pill accepted">
+              <CheckCircle2 size={12} /> Có lời giải hữu ích
+            </span>
+          ) : null}
+        </div>
         {displayTitle ? (
           <h2>
             {detail ? (
@@ -183,23 +236,86 @@ export function PostCard({
       ) : null}
 
       <div className="post-stats">
-        <span>{post.attachment ? <><FileText size={13} /> Có tài liệu đính kèm</> : "Bài viết cộng đồng"}</span>
+        <span>
+          {post.attachment ? (
+            <>
+              <FileText size={13} /> Nguồn: {post.attachment.source || post.source_name || "Tài liệu đính kèm"}
+            </>
+          ) : (
+            "Bài viết cộng đồng"
+          )}
+        </span>
+        <span className="post-stats-right">
+          {!detail ? (
+            <a className="stats-link" href={`#post/${post.id}?focus=comments`}>
+              {Number(post.comment_count || 0)} trả lời
+            </a>
+          ) : (
+            <button
+              type="button"
+              className="likers-trigger"
+              onClick={() => document.getElementById("post-comments")?.scrollIntoView({ behavior: "smooth" })}
+            >
+              {Number(post.comment_count || 0)} trả lời
+            </button>
+          )}
+          {" · "}
+          {likeCount > 0 ? (
+            <button
+              type="button"
+              className="likers-trigger"
+              title={likedUsers.map(u => u.name).join(", ")}
+              aria-expanded={showLikers}
+              onClick={() => setShowLikers(v => !v)}
+            >
+              {likeCount} đánh giá hữu ích
+            </button>
+          ) : (
+            "0 đánh giá hữu ích"
+          )}
+        </span>
       </div>
 
+      {showLikers && likedUsers.length > 0 ? (
+        <div className="likers-bar" role="region" aria-label="Danh sách người đánh giá hữu ích">
+          <span className="muted small">Đánh giá hữu ích bởi:</span>
+          <div className="likers-chips">
+            {likedUsers.map(u => (
+              <span key={u.id} className="liker-chip">
+                <Avatar user={u} small />
+                <span>{u.name}</span>
+              </span>
+            ))}
+          </div>
+        </div>
+      ) : null}
+
       <footer className={`post-actions${detail ? " detail-actions" : ""}`}>
+        <button
+          type="button"
+          className={liked ? "active-action" : ""}
+          disabled={liking}
+          onClick={handleToggleLike}
+          aria-pressed={liked}
+        >
+          <ThumbsUp size={17} /> {liked ? "Đã thích" : "Hữu ích"} ({likeCount})
+        </button>
+        {!detail ? (
+          <button type="button" onClick={() => onPreview?.(post)}>
+            <Eye size={17} /> Xem trước
+          </button>
+        ) : null}
         {!detail ? (
           <a href={`#post/${post.id}`}>
-            <MessageCircle size={18} /> Xem chi tiết
+            <MessageCircle size={17} /> Chi tiết
           </a>
         ) : null}
         <button type="button" onClick={() => onSaveToPlan?.(post)}>
-          <BookmarkPlus size={18} /> Lưu vào kế hoạch
+          <BookmarkPlus size={17} /> Lưu kế hoạch
         </button>
-        {detail ? (
-          <button type="button" onClick={() => onReport?.(post)}>
-            <Flag size={17} /> Báo cáo
-          </button>
-        ) : null}
+        <button type="button" onClick={() => onReport?.(post)}>
+          <Flag size={16} /> Báo cáo
+        </button>
       </footer>
     </article>
   );
@@ -212,6 +328,9 @@ export function PostFeed({
   onEdit,
   onDelete,
   onSaveToPlan,
+  onReport,
+  onPreview,
+  onRequireAuth,
   emptyTitle = "Chưa có bài viết nào",
   emptyMessage = "Bạn có thể đăng bài mới hoặc khám phá thêm các môn học khác.",
   emptyAction = null,
@@ -341,6 +460,9 @@ export function PostFeed({
           onEdit={onEdit}
           onDelete={onDelete}
           onSaveToPlan={onSaveToPlan}
+          onReport={onReport}
+          onPreview={onPreview}
+          onRequireAuth={onRequireAuth}
         />
       ))}
 
@@ -390,7 +512,9 @@ export function PostEditor({
 
   const [selectedTopicId, setSelectedTopicId] = useState(post?.topic_id || topicId || "");
   const [selectedKind, setSelectedKind] = useState(post?.kind || kind || "Câu hỏi");
+  const [academicYear, setAcademicYear] = useState(post?.academic_year || ACADEMIC_YEARS[0]);
   const [title, setTitle] = useState(post?.title || "");
+  const [similarPosts, setSimilarPosts] = useState([]);
   const [tried, setTried] = useState(parsedBody.tried);
   const [content, setContent] = useState(parsedBody.content);
   const [attachment, setAttachment] = useState(
@@ -428,6 +552,27 @@ export function PostEditor({
       cancelled = true;
     };
   }, [topicRetryTick]);
+
+  useEffect(() => {
+    if (isEditing) return;
+    const q = title.trim();
+    if (q.length < 3) {
+      setSimilarPosts([]);
+      return;
+    }
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      postApi.findSimilar(q, selectedTopicId).then(items => {
+        if (!cancelled) setSimilarPosts(items);
+      }).catch(() => {
+        if (!cancelled) setSimilarPosts([]);
+      });
+    }, 300);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [title, selectedTopicId, isEditing]);
 
   function clearFieldError(name) {
     if (fieldErrors[name]) {
@@ -489,6 +634,7 @@ export function PostEditor({
     const payload = {
       topicId: selectedTopicId,
       kind: selectedKind,
+      academicYear,
       title: title.trim(),
       content: combineTriedAndContent(tried, content),
       attachment: cleanAttachment,
@@ -583,24 +729,41 @@ export function PostEditor({
           ) : null}
         </label>
 
-        <label>
-          Loại bài viết
-          <select
-            name="kind"
-            value={selectedKind}
-            disabled={submitting || !currentUser}
-            onChange={event => {
-              setSelectedKind(event.target.value);
-              clearFieldError("attachment");
-            }}
-          >
-            {POST_KINDS.map(value => (
-              <option key={value} value={value}>
-                {value}
-              </option>
-            ))}
-          </select>
-        </label>
+        <div className="form-grid-2">
+          <label>
+            Loại bài viết
+            <select
+              name="kind"
+              value={selectedKind}
+              disabled={submitting || !currentUser}
+              onChange={event => {
+                setSelectedKind(event.target.value);
+                clearFieldError("attachment");
+              }}
+            >
+              {POST_KINDS.map(value => (
+                <option key={value} value={value}>
+                  {value}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Năm học
+            <select
+              name="academicYear"
+              value={academicYear}
+              disabled={submitting || !currentUser}
+              onChange={event => setAcademicYear(event.target.value)}
+            >
+              {ACADEMIC_YEARS.map(year => (
+                <option key={year} value={year}>
+                  {year}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
 
         <label>
           Tiêu đề <small className="muted">(tùy chọn)</small>
@@ -616,6 +779,32 @@ export function PostEditor({
             placeholder="Tóm tắt ngắn gọn điều bạn muốn trao đổi..."
           />
         </label>
+
+        {!isEditing && similarPosts.length > 0 ? (
+          <div className="similar-box" role="region" aria-label="Câu hỏi tương tự đã có">
+            <div className="similar-box-head">
+              <Lightbulb size={15} />
+              <strong>Câu hỏi / bài viết tương tự đã có ({similarPosts.length})</strong>
+            </div>
+            <p className="muted small">Kiểm tra nhanh xem vấn đề của bạn đã được giải đáp chưa để tránh trùng lặp:</p>
+            <ul className="similar-list">
+              {similarPosts.map(item => (
+                <li key={item.id}>
+                  <a
+                    href={`#post/${item.id}`}
+                    onClick={() => onClose?.()}
+                  >
+                    <span className="similar-title">{item.title || "Bài viết cộng đồng"}</span>
+                    <span className="similar-meta">
+                      {item.course_code || item.topic_short} · {item.comment_count} trả lời
+                      {item.has_accepted_answer ? " · Đã có lời giải" : ""}
+                    </span>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
 
         <label>
           Điều bạn đã thử <small className="muted">(tùy chọn)</small>
@@ -707,7 +896,7 @@ export function PostEditor({
   );
 }
 
-function CommentSection({ postId, currentUser, onRequireAuth }) {
+function CommentSection({ postId, postAuthorId = "", currentUser, onRequireAuth }) {
   const [comments, setComments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
@@ -818,8 +1007,62 @@ function CommentSection({ postId, currentUser, onRequireAuth }) {
     }
   }
 
+  async function handleToggleAccept(commentId) {
+    if (!currentUser) {
+      onRequireAuth?.();
+      return;
+    }
+    try {
+      const res = await commentApi.toggleAccept(commentId);
+      setComments(prev =>
+        prev.map(item => (item.id === commentId ? { ...item, is_accepted: Boolean(res.is_accepted) } : item))
+      );
+    } catch (err) {
+      setSubmitError(
+        isApiError(err) ? err.message : "Không thể cập nhật trạng thái câu trả lời."
+      );
+    }
+  }
+
+  async function handleToggleHelpful(commentId) {
+    if (!currentUser) {
+      onRequireAuth?.();
+      return;
+    }
+    try {
+      const res = await commentApi.toggleHelpful(commentId);
+      setComments(prev =>
+        prev.map(item =>
+          item.id === commentId
+            ? {
+                ...item,
+                helpful_by_me: Boolean(res.helpful),
+                helpful_count: Number(res.helpful_count || 0),
+                helpful_users: Array.isArray(res.helpful_users) ? res.helpful_users : item.helpful_users || [],
+              }
+            : item
+        )
+      );
+    } catch {
+      // ignore transient error
+    }
+  }
+
+  const canMarkAccepted = Boolean(
+    currentUser && (currentUser.id === postAuthorId || currentUser.role === "admin")
+  );
+
+  useEffect(() => {
+    if (!loading && location.hash.includes("focus=comments")) {
+      const el = document.getElementById("post-comments");
+      if (el) {
+        requestAnimationFrame(() => el.scrollIntoView({ behavior: "smooth" }));
+      }
+    }
+  }, [loading, postId]);
+
   return (
-    <section className="card comments">
+    <section id="post-comments" className="card comments">
       <h2>
         Trao đổi cùng nhau <span className="muted">({comments.length})</span>
       </h2>
@@ -838,11 +1081,18 @@ function CommentSection({ postId, currentUser, onRequireAuth }) {
       ) : comments.length ? (
         <ul className="comment-list">
           {comments.map(comment => (
-            <li key={comment.id} className="comment">
+            <li key={comment.id} className={`comment${comment.is_accepted ? " comment--accepted" : ""}`}>
               <Avatar user={comment.author} small />
               <div className="comment-content">
                 <div className="comment-bubble">
-                  <strong>{comment.author_name}</strong>
+                  <div className="comment-head-row">
+                    <strong>{comment.author_name}</strong>
+                    {comment.is_accepted ? (
+                      <span className="accepted-badge">
+                        <CheckCircle2 size={13} /> Hữu ích / Đã kiểm chứng
+                      </span>
+                    ) : null}
+                  </div>
                   <p>{comment.content}</p>
                   {comment.source_url ? (
                     <Attachment
@@ -856,16 +1106,37 @@ function CommentSection({ postId, currentUser, onRequireAuth }) {
                 </div>
                 <small className="comment-meta">
                   <time dateTime={comment.created_at}>{dateLabel(comment.created_at)}</time>
+                  <button
+                    type="button"
+                    className={comment.helpful_by_me ? "active-meta-btn" : ""}
+                    onClick={() => handleToggleHelpful(comment.id)}
+                  >
+                    <ThumbsUp size={13} /> Hữu ích ({Number(comment.helpful_count || 0)})
+                  </button>
+                  {canMarkAccepted ? (
+                    <button
+                      type="button"
+                      className={comment.is_accepted ? "active-meta-btn" : ""}
+                      onClick={() => handleToggleAccept(comment.id)}
+                    >
+                      <Award size={13} /> {comment.is_accepted ? "Bỏ đánh dấu đúng" : "Đánh dấu đúng"}
+                    </button>
+                  ) : null}
                   {currentUser && currentUser.id === comment.author_id ? (
                     <button
                       type="button"
                       disabled={deletingId === comment.id}
                       onClick={() => handleDelete(comment.id)}
                     >
-                      {deletingId === comment.id ? "Đang xóa..." : "Xóa bình luận"}
+                      {deletingId === comment.id ? "Đang xóa..." : "Xóa"}
                     </button>
                   ) : null}
                 </small>
+                {Array.isArray(comment.helpful_users) && comment.helpful_users.length > 0 ? (
+                  <small className="comment-helpful-by">
+                    Hữu ích bởi: {comment.helpful_users.map(u => u.name).join(", ")}
+                  </small>
+                ) : null}
               </div>
             </li>
           ))}
@@ -1136,6 +1407,7 @@ export function PostDetailView({
 
       <CommentSection
         postId={post.id}
+        postAuthorId={post.author_id}
         currentUser={currentUser}
         onRequireAuth={onRequireAuth}
       />
@@ -1214,6 +1486,7 @@ export function SavePostDialog({ post, currentUser, onSaved, onRequireAuth, onCl
   const postTopicId = post.topic_id || post.topicId || "";
   const [plans, setPlans] = useState([]);
   const [selectedPlanId, setSelectedPlanId] = useState("");
+  const [personalNote, setPersonalNote] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -1258,7 +1531,7 @@ export function SavePostDialog({ post, currentUser, onSaved, onRequireAuth, onCl
     setError("");
 
     try {
-      await planApi.savePostToPlan(selectedPlanId, post.id);
+      await planApi.savePostToPlan(selectedPlanId, post.id, personalNote.trim());
       onSaved?.(selectedPlanId);
     } catch (err) {
       setError(
@@ -1318,6 +1591,17 @@ export function SavePostDialog({ post, currentUser, onSaved, onRequireAuth, onCl
                 ))}
               </select>
             </label>
+            <label>
+              Ghi chú cá nhân <small className="muted">(tùy chọn)</small>
+              <textarea
+                rows={2}
+                maxLength={300}
+                value={personalNote}
+                disabled={saving}
+                onChange={event => setPersonalNote(event.target.value)}
+                placeholder="Ví dụ: Đọc lại phần JOIN trước buổi kiểm tra tuần 8..."
+              />
+            </label>
             {error ? <p className="form-error" role="alert">{error}</p> : null}
             <button className="button" type="submit" disabled={saving || !selectedPlanId}>
               <BookmarkPlus size={17} /> {saving ? "Đang lưu..." : "Lưu bài viết"}
@@ -1335,6 +1619,74 @@ export function SavePostDialog({ post, currentUser, onSaved, onRequireAuth, onCl
             Tạo kế hoạch mới
           </a>
         ) : null}
+      </div>
+    </Modal>
+  );
+}
+
+export function PostPreviewModal({ post, onSaveToPlan, onReport, onClose }) {
+  if (!post) return null;
+  const qaParts = splitTriedAndContent(post.content);
+
+  return (
+    <Modal title="Xem trước tài liệu & nội dung" onClose={onClose}>
+      <div className="form-stack preview-modal-body">
+        <div className="post-badges-row">
+          <span className={`post-type ${post.kind === "Câu hỏi" ? "question" : ""}`}>
+            {post.kind || "Câu hỏi"}
+          </span>
+          {post.course_code ? <span className="meta-pill mono">{post.course_code}</span> : null}
+          {post.academic_year ? <span className="meta-pill">{post.academic_year}</span> : null}
+        </div>
+        {post.title ? <h3 className="preview-title">{post.title}</h3> : null}
+        <p className="muted small">
+          Người đăng: <strong>{post.author_name || post.author?.name || "Thành viên"}</strong> ·{" "}
+          {post.topic_name || post.topic_id} · {dateLabel(post.created_at)}
+        </p>
+        {qaParts.tried ? (
+          <div className="post-qa-blocks">
+            <div className="post-qa-box post-qa-box--tried">
+              <span className="post-qa-label">Điều đã thử</span>
+              <p>{qaParts.tried}</p>
+            </div>
+            <div className="post-qa-box post-qa-box--stuck">
+              <span className="post-qa-label">Chỗ đang gặp vướng mắc</span>
+              <p>{qaParts.content}</p>
+            </div>
+          </div>
+        ) : (
+          <p className="preview-content">{post.content}</p>
+        )}
+        <Attachment value={post.attachment} />
+        <div className="button-row">
+          <button
+            type="button"
+            className="button"
+            onClick={() => {
+              onClose?.();
+              onSaveToPlan?.(post);
+            }}
+          >
+            <BookmarkPlus size={16} /> Lưu vào kế hoạch
+          </button>
+          <a
+            className="button secondary"
+            href={`#post/${post.id}`}
+            onClick={onClose}
+          >
+            Mở trang chi tiết
+          </a>
+          <button
+            type="button"
+            className="button secondary"
+            onClick={() => {
+              onClose?.();
+              onReport?.(post);
+            }}
+          >
+            <Flag size={15} /> Báo cáo
+          </button>
+        </div>
       </div>
     </Modal>
   );
