@@ -121,10 +121,10 @@ export async function getSimilarPosts(req, res, next) {
       return `(p.title ilike $${params.length} or p.content ilike $${params.length})`;
     });
 
-    let topicBoost = "0";
+    let topicOrder = "";
     if (topicId) {
       params.push(topicId);
-      topicBoost = `case when p.topic_id = $${params.length} then 1 else 0 end`;
+      topicOrder = `case when p.topic_id = $${params.length} then 1 else 0 end desc, `;
     }
 
     const { rows } = await query(
@@ -137,7 +137,7 @@ export async function getSimilarPosts(req, res, next) {
         where p.deleted_at is null
           and p.is_hidden = false
           and (${wordClauses.join(" or ")})
-        order by ${topicBoost} desc, p.created_at desc
+        order by ${topicOrder}p.created_at desc
         limit 5`,
       params
     );

@@ -285,7 +285,10 @@ export default function App() {
   const isMainFeedHome = isFeed && !activeTopic && route.page !== "saved" && route.id !== "mine";
 
   return <>
-    <a className="skip-link" href="#main-content">Bỏ qua đến nội dung chính</a>
+    <a className="skip-link" href="#main-content" onClick={event => {
+      event.preventDefault();
+      main.current?.focus();
+    }}>Bỏ qua đến nội dung chính</a>
     <div className="app-shell">
       <header className="mobile-topbar">
         <button
