@@ -4,7 +4,7 @@ import { ApiError, ERROR_CODES } from "../utils/errors.js";
 export async function listTopics(req, res, next) {
   try {
     const { rows: topics } = await query(
-      `select t.id, t.name, t.short, t.color, t.description,
+      `select t.id, t.name, t.short, t.course_code, t.color, t.description,
               count(p.id)::int as post_count
          from topics t
          left join posts p

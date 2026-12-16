@@ -655,6 +655,12 @@ export function PlanDetail({
                   ) : (
                     <small>{saved.source_name || "Bài viết tham khảo"}</small>
                   )}
+
+                  {saved.personal_note ? (
+                    <p className="saved-personal-note">
+                      <strong>Ghi chú:</strong> {saved.personal_note}
+                    </p>
+                  ) : null}
                 </div>
                 <button
                   type="button"

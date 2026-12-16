@@ -1,13 +1,14 @@
 import React, { useEffect, useRef, useState } from "react";
-import { ArrowRight, BookOpen, Bookmark, Check, ChevronRight, FileText, GraduationCap, Home, ListChecks, LogIn, LogOut, Menu, MessageCircle, Moon, Plus, Search, ShieldAlert, Sun, Users, X } from "lucide-react";
-import { searchable, TOPICS, topicById } from "./model";
+import { ArrowRight, Bell, BookOpen, Bookmark, Check, ChevronRight, FileText, GraduationCap, HelpCircle, Home, ListChecks, LogIn, LogOut, Menu, MessageCircle, Moon, Plus, Search, ShieldAlert, Sun, Users, X } from "lucide-react";
+import { ACADEMIC_YEARS, searchable, TOPICS, topicById } from "./model";
 import { useAuth } from "./api/authApi.js";
 import { ERROR_CODES, isApiError } from "./api/httpClient.js";
+import { notificationApi } from "./api/notificationApi.js";
 import { topicApi } from "./api/topicApi.js";
-import { Avatar, Empty, TopicMark } from "./components/UI";
+import { Avatar, Empty, Modal, TopicMark } from "./components/UI";
 import { AuthModal } from "./components/AuthModal.jsx";
 import { ModerationView, ReportPostDialog } from "./components/Moderation.jsx";
-import { DeletePostDialog, PostDetailView, PostEditor, PostFeed, SavePostDialog } from "./components/Posts";
+import { DeletePostDialog, PostDetailView, PostEditor, PostFeed, PostPreviewModal, SavePostDialog } from "./components/Posts";
 import { DeletePlanDialog, PlanDetail, PlanEditor, PlansHome } from "./components/Plans";
 
 const GUEST_USER = { id: "", name: "Khách", initials: "?", color: "blue", role: "guest" };
@@ -22,6 +23,7 @@ function readRoute() {
     extra: parts[2] || "",
     query: params.get("q") || "",
     topic: params.get("topic") || "",
+    year: params.get("year") || "",
     docs: params.get("docs") === "1",
   };
 }
@@ -30,32 +32,26 @@ function feedUrl(page, id, query, extraParams = {}) {
   const params = new URLSearchParams();
   if (query) params.set("q", query);
   if (extraParams.topic) params.set("topic", extraParams.topic);
+  if (extraParams.year) params.set("year", extraParams.year);
   if (extraParams.docs) params.set("docs", "1");
   const qs = params.toString();
   return qs ? `${path}?${qs}` : path;
 }
-function Composer({ user, onCreate, hero = false }) {
-  return <section className={`card composer-card${hero ? " feed-hero-card" : ""}`}>
-    {hero ? (
-      <div className="feed-hero-head">
-        <p className="eyebrow">Một chút tiến bộ mỗi ngày</p>
-        <h1>Cùng nhau học tốt hơn</h1>
-        <p className="feed-hero-sub">Hỏi điều bạn chưa biết. Chia sẻ điều bạn vừa học.</p>
-      </div>
-    ) : null}
+function Composer({ user, onCreate }) {
+  return <section className="card composer-card">
     <div className="composer-top">
       <Avatar user={user} />
       <button type="button" onClick={() => onCreate("Câu hỏi")}>
-        {user.id ? `Bạn đang vướng mắc gì ở môn học, ${user.name}?` : "Bạn đang học được điều gì? Hãy đăng câu hỏi..."}
+        {user.id ? `Bạn đang vướng mắc gì ở môn học, ${user.name}?` : "Đặt câu hỏi, chia sẻ tài liệu hoặc kinh nghiệm học tập…"}
       </button>
       <button type="button" className="button composer-ask-btn" onClick={() => onCreate("Câu hỏi")}>
-        <Plus size={16} /> Đăng câu hỏi
+        <Plus size={16} /> Đăng bài
       </button>
     </div>
     <div className="composer-actions">
-      <button type="button" onClick={() => onCreate("Câu hỏi")}><MessageCircle size={17} /> Đặt câu hỏi</button>
-      <button type="button" onClick={() => onCreate("Tài liệu")}><FileText size={17} /> Chia sẻ tài liệu</button>
-      <button type="button" onClick={() => onCreate("Chia sẻ")}><GraduationCap size={18} /> Kinh nghiệm</button>
+      <button type="button" onClick={() => onCreate("Câu hỏi")}><MessageCircle size={16} /> Đặt câu hỏi</button>
+      <button type="button" onClick={() => onCreate("Tài liệu")}><FileText size={16} /> Chia sẻ tài liệu</button>
+      <button type="button" onClick={() => onCreate("Chia sẻ")}><GraduationCap size={17} /> Kinh nghiệm</button>
     </div>
   </section>;
 }
@@ -71,6 +67,16 @@ export default function App() {
   const [postsVersion, setPostsVersion] = useState(0);
   const [plansVersion, setPlansVersion] = useState(0);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [notifications, setNotifications] = useState([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [showQuickGuide, setShowQuickGuide] = useState(() => {
+    try {
+      return localStorage.getItem("cunghoc-hide-guide") !== "1";
+    } catch {
+      return true;
+    }
+  });
   const [theme, setTheme] = useState(() => {
     try {
       return localStorage.getItem("cunghoc-theme") === "dark" ? "dark" : "light";
@@ -83,10 +89,52 @@ export default function App() {
   function notify(text) { setToast(text); }
   function toggleTheme() { setTheme(prev => (prev === "dark" ? "light" : "dark")); }
 
+  function dismissGuide() {
+    setShowQuickGuide(false);
+    try { localStorage.setItem("cunghoc-hide-guide", "1"); } catch {}
+  }
+
+  useEffect(() => {
+    if (!currentUser?.id) {
+      setNotifications([]);
+      setUnreadCount(0);
+      return;
+    }
+    let cancelled = false;
+    notificationApi.list().then(data => {
+      if (cancelled) return;
+      setNotifications(data.notifications || []);
+      setUnreadCount(Number(data.unreadCount || 0));
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [currentUser?.id, postsVersion, route.page, route.id]);
+
+  async function handleOpenNotification(notif) {
+    setNotifOpen(false);
+    if (!notif.is_read) {
+      try {
+        await notificationApi.markRead(notif.id);
+        setNotifications(prev => prev.map(n => (n.id === notif.id ? { ...n, is_read: true } : n)));
+        setUnreadCount(prev => Math.max(0, prev - 1));
+      } catch {}
+    }
+    if (notif.post_id) {
+      location.hash = `#post/${notif.post_id}`;
+    }
+  }
+
+  async function handleMarkAllRead() {
+    try {
+      await notificationApi.markRead("");
+      setNotifications(prev => prev.map(n => ({ ...n, is_read: true })));
+      setUnreadCount(0);
+    } catch {}
+  }
+
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
     try { localStorage.setItem("cunghoc-theme", theme); } catch {}
-    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme === "dark" ? "#06090F" : "#F8FAFC");
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme === "dark" ? "#0B0C0E" : "#FAF9F6");
   }, [theme]);
 
   useEffect(() => {
@@ -121,7 +169,7 @@ export default function App() {
   const isFeed = ["home", "topic", "saved"].includes(route.page);
   const following = followedIds.map(id => topicsList.find(t => t.id === id) || topicById(id)).filter(Boolean);
   const exactTopic = TOPICS.find(topic => searchable(topic.name) === searchable(route.query.trim()));
-  const hasFilterActive = Boolean(route.query || route.topic || route.docs);
+  const hasFilterActive = Boolean(route.query || route.topic || route.year || route.docs);
 
   const feedTab =
     route.page === "saved"
@@ -130,7 +178,7 @@ export default function App() {
         ? "mine"
         : route.page === "home" && route.id === "resources"
           ? "resources"
-          : route.page === "home" && !route.id && !route.topic && !route.query
+          : route.page === "home" && !route.id && !route.topic && !route.year && !route.query
             ? "for-you"
             : "all";
 
@@ -141,6 +189,9 @@ export default function App() {
     feedFilters.topicId = route.topic;
   } else if (exactTopic) {
     feedFilters.topicId = exactTopic.id;
+  }
+  if (route.year) {
+    feedFilters.academicYear = route.year;
   }
   if (route.docs || feedTab === "resources") {
     feedFilters.hasSource = true;
@@ -198,6 +249,8 @@ export default function App() {
     onDelete: item => setDialog({ type: "delete-post", post: item }),
     onSaveToPlan: item => setDialog({ type: "save-post", post: item }),
     onReport: item => setDialog({ type: "report-post", post: item }),
+    onPreview: item => setDialog({ type: "preview-post", post: item }),
+    onRequireAuth: () => setDialog({ type: "auth", mode: "signin" }),
   };
 
   function searchSubmit(event) {
@@ -206,7 +259,7 @@ export default function App() {
       activeTopic ? "topic" : "home",
       activeTopic?.id || "all",
       search.trim(),
-      { topic: activeTopic ? "" : route.topic, docs: route.docs }
+      { topic: activeTopic ? "" : route.topic, year: route.year, docs: route.docs }
     );
   }
   function updateFilterParam(patch) {
@@ -214,6 +267,7 @@ export default function App() {
     const targetId = activeTopic ? activeTopic.id : (route.page === "home" ? (route.id || "all") : "all");
     location.hash = feedUrl(targetPage, targetId, route.query, {
       topic: patch.topic !== undefined ? patch.topic : (activeTopic ? "" : route.topic),
+      year: patch.year !== undefined ? patch.year : route.year,
       docs: patch.docs !== undefined ? patch.docs : route.docs,
     });
   }
@@ -231,6 +285,10 @@ export default function App() {
   const isMainFeedHome = isFeed && !activeTopic && route.page !== "saved" && route.id !== "mine";
 
   return <>
+    <a className="skip-link" href="#main-content" onClick={event => {
+      event.preventDefault();
+      main.current?.focus();
+    }}>Bỏ qua đến nội dung chính</a>
     <div className="app-shell">
       <header className="mobile-topbar">
         <button
@@ -243,8 +301,8 @@ export default function App() {
           <Menu size={20} />
         </button>
         <a className="brand" href="#home">
-          <span className="brand-icon"><BookOpen size={18} /></span>
-          <span>Cùng<span>Học</span></span>
+          <span className="brand-icon" aria-hidden="true"><BookOpen size={18} /></span>
+          <span translate="no">Cùng<span>Học</span></span>
         </a>
         <div className="mobile-topbar-actions">
           <button
@@ -271,8 +329,8 @@ export default function App() {
       <aside className={`sidebar${mobileNavOpen ? " open" : ""}`} aria-label="Không gian học tập">
         <div className="sidebar-brand-row">
           <a className="brand" href="#home" onClick={() => setMobileNavOpen(false)}>
-            <span className="brand-icon"><BookOpen size={18} /></span>
-            <span>Cùng<span>Học</span></span>
+            <span className="brand-icon" aria-hidden="true"><BookOpen size={18} /></span>
+            <span translate="no">Cùng<span>Học</span></span>
           </a>
           <button
             type="button"
@@ -293,9 +351,21 @@ export default function App() {
                   <small>{isAdmin ? "Quản lý cộng đồng" : "Thành viên"}</small>
                 </span>
               </a>
-              <button type="button" className="icon-button" aria-label="Đăng xuất" title="Đăng xuất" onClick={handleSignOut}>
-                <LogOut size={16} />
-              </button>
+              <div className="profile-actions">
+                <button
+                  type="button"
+                  className="icon-button notif-btn"
+                  aria-label="Thông báo trả lời"
+                  aria-expanded={notifOpen}
+                  onClick={() => setNotifOpen(v => !v)}
+                >
+                  <Bell size={16} />
+                  {unreadCount > 0 ? <span className="notif-badge">{unreadCount > 9 ? "9+" : unreadCount}</span> : null}
+                </button>
+                <button type="button" className="icon-button" aria-label="Đăng xuất" title="Đăng xuất" onClick={() => setDialog({ type: "signout" })}>
+                  <LogOut size={16} />
+                </button>
+              </div>
             </div>
           ) : (
             <div className="profile-guest">
@@ -318,6 +388,35 @@ export default function App() {
               </button>
             </div>
           )}
+          {currentUser && notifOpen ? (
+            <div className="notif-popover" role="region" aria-label="Thông báo">
+              <div className="notif-head">
+                <strong>Thông báo ({unreadCount} mới)</strong>
+                {unreadCount > 0 ? (
+                  <button type="button" className="link-btn" onClick={handleMarkAllRead}>
+                    Đánh dấu đã đọc
+                  </button>
+                ) : null}
+              </div>
+              {notifications.length ? (
+                <ul className="notif-list">
+                  {notifications.map(n => (
+                    <li key={n.id}>
+                      <button
+                        type="button"
+                        className={`notif-item${n.is_read ? "" : " unread"}`}
+                        onClick={() => handleOpenNotification(n)}
+                      >
+                        <span className="notif-msg">{n.message}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="muted small" style={{ padding: "8px 0" }}>Chưa có thông báo mới.</p>
+              )}
+            </div>
+          ) : null}
         </div>
         <nav className="side-nav" aria-label="Điều hướng chính">
           <a className={route.page === "home" && route.id !== "mine" ? "active" : ""} href="#home" onClick={() => setMobileNavOpen(false)}><Home size={18} /> Bảng tin</a>
@@ -344,16 +443,18 @@ export default function App() {
         <p className="sidebar-footer">Cùng Học A · Cộng đồng học tập</p>
       </aside>
       <div className="workspace-main">
-        <main ref={main} className="main" tabIndex={-1}>
+        <main id="main-content" ref={main} className="main" tabIndex={-1}>
           {isFeed || route.page === "topics" ? (
             <form className="main-search-bar" role="search" onSubmit={searchSubmit}>
-              <Search size={17} />
+              <Search size={17} aria-hidden="true" />
               <input
                 name="search"
-                aria-label="Tìm bài viết và môn học"
+                type="search"
+                autoComplete="off"
+                aria-label="Tìm bài viết, mã môn và năm học"
                 value={search}
                 onChange={event => setSearch(event.target.value)}
-                placeholder="Tìm bài viết, câu hỏi hoặc môn học..."
+                placeholder="Tìm bài viết, mã môn (IT4409, WEB…), năm học…"
                 maxLength={120}
               />
               <button type="submit" aria-label="Tìm kiếm">
@@ -368,7 +469,30 @@ export default function App() {
             ) : !isMainFeedHome ? (
               <header className="page-heading"><div><p className="eyebrow">Không gian cá nhân</p><h1>{route.page === "saved" ? "Bài viết đã lưu" : "Bài viết của tôi"}</h1><p>{route.page === "saved" ? "Những bài viết bạn đã lưu vào kế hoạch học tập." : "Quản lý các câu hỏi và tài liệu bạn đã chia sẻ."}</p></div></header>
             ) : null}
-            <Composer user={displayUser} onCreate={createPost} hero={isMainFeedHome} />
+            <Composer user={displayUser} onCreate={createPost} />
+            {isMainFeedHome && showQuickGuide ? (
+              <div className="guide-strip" role="region" aria-label="Hướng dẫn nhanh cho người mới">
+                <span className="guide-strip-text">
+                  <HelpCircle size={15} aria-hidden="true" />
+                  <span>
+                    <strong>Mới dùng Cùng Học?</strong> Bạn có thể{" "}
+                    <a className="guide-inline-link" href="#home/resources">tìm tài liệu theo mã môn &amp; năm học</a>,{" "}
+                    <button type="button" className="guide-inline-link" onClick={() => createPost("Câu hỏi")}>đặt câu hỏi</button>{" "}
+                    (tự gợi ý tránh trùng) hoặc{" "}
+                    <a className="guide-inline-link" href="#plans">lưu bài vào kế hoạch học tập</a> kèm ghi chú riêng.
+                  </span>
+                </span>
+                <button type="button" className="icon-button" aria-label="Ẩn hướng dẫn" onClick={dismissGuide}>
+                  <X size={15} />
+                </button>
+              </div>
+            ) : !isMainFeedHome ? null : (
+              <div className="guide-reopen-row">
+                <button type="button" className="link-btn small" onClick={() => setShowQuickGuide(true)}>
+                  <HelpCircle size={14} /> Hướng dẫn nhanh
+                </button>
+              </div>
+            )}
           <div className="filter-bar">
             {!activeTopic && route.page !== "saved" ? (
               <select
@@ -378,10 +502,22 @@ export default function App() {
               >
                 <option value="">Tất cả môn học</option>
                 {topicsList.map(topic => (
-                  <option key={topic.id} value={topic.id}>{topic.name}</option>
+                  <option key={topic.id} value={topic.id}>
+                    {topic.course_code ? `${topic.course_code} · ` : ""}{topic.name}
+                  </option>
                 ))}
               </select>
             ) : null}
+            <select
+              aria-label="Lọc theo năm học"
+              value={route.year}
+              onChange={event => updateFilterParam({ year: event.target.value })}
+            >
+              <option value="">Tất cả năm học</option>
+              {ACADEMIC_YEARS.map(year => (
+                <option key={year} value={year}>{year}</option>
+              ))}
+            </select>
             <label className="filter-check">
               <input
                 type="checkbox"
@@ -419,13 +555,16 @@ export default function App() {
             onEdit={postActions.onEdit}
             onDelete={postActions.onDelete}
             onSaveToPlan={postActions.onSaveToPlan}
+            onReport={postActions.onReport}
+            onPreview={postActions.onPreview}
+            onRequireAuth={postActions.onRequireAuth}
             emptyTitle={hasFilterActive ? "Không tìm thấy bài viết phù hợp" : route.page === "saved" ? "Chưa có bài viết đã lưu" : route.id === "mine" ? "Bạn chưa có bài viết nào" : "Cùng bắt đầu một cuộc trao đổi"}
             emptyMessage={hasFilterActive ? "Hãy thử đổi từ khóa ngắn hơn hoặc xóa bộ lọc đang áp dụng." : "Bạn có thể đăng câu hỏi hoặc khám phá thêm các môn học."}
             emptyAction={hasFilterActive ? <button type="button" className="button secondary" onClick={clearAllFilters}>Xóa bộ lọc</button> : <a className="button secondary" href="#topics">Khám phá môn học</a>}
           />
         </> : null}
         {route.page === "topics" ? <><header className="page-heading"><div><p className="eyebrow">Tìm cộng đồng của bạn</p><h1>Khám phá môn học</h1><p>Theo dõi những chủ đề bạn muốn tìm hiểu.</p></div></header>
-          <div className="topics-grid">{topicsList.map(topic => <section className="card topic-card" key={topic.id}><TopicMark topic={topic} /><h2><a href={`#topic/${topic.id}`}>{topic.name}</a></h2><p>{topic.description}</p>
+          <div className="topics-grid">{topicsList.map(topic => <section className="card topic-card" key={topic.id}><div className="topic-card-head"><TopicMark topic={topic} />{topic.course_code ? <span className="meta-pill mono">{topic.course_code}</span> : null}</div><h2><a href={`#topic/${topic.id}`}>{topic.name}</a></h2><p>{topic.description}</p>
             <small>{topic.post_count ?? 0} bài viết</small><button className={`button ${followedIds.includes(topic.id) ? "secondary" : ""}`} onClick={() => follow(topic.id)}>{followedIds.includes(topic.id) ? <Check size={17} /> : <Plus size={17} />}{followedIds.includes(topic.id) ? "Đang theo dõi" : "Theo dõi"}</button></section>)}</div></> : null}
         {route.page === "post" && route.id ? (
           <PostDetailView
@@ -472,6 +611,30 @@ export default function App() {
         </main>
       </div>
     </div>
+    {dialog?.type === "signout" ? (
+      <Modal title="Đăng xuất khỏi tài khoản?" onClose={() => setDialog(null)}>
+        <div className="form-stack">
+          <p>
+            Bạn sẽ đăng xuất khỏi tài khoản <strong>{displayUser.name}</strong> và cần đăng nhập lại để đăng bài, bình luận hoặc quản lý kế hoạch học tập.
+          </p>
+          <div className="button-row">
+            <button type="button" className="button secondary" onClick={() => setDialog(null)}>
+              Hủy
+            </button>
+            <button
+              type="button"
+              className="button danger"
+              onClick={async () => {
+                setDialog(null);
+                await handleSignOut();
+              }}
+            >
+              <LogOut size={15} /> Đăng xuất
+            </button>
+          </div>
+        </div>
+      </Modal>
+    ) : null}
     {dialog?.type === "auth" ? (
       <AuthModal
         initialMode={dialog.mode}
@@ -509,6 +672,14 @@ export default function App() {
           location.hash = `#plan/${saved.id}`;
           notify(isEdit ? "Đã cập nhật kế hoạch." : "Đã tạo kế hoạch học tập.");
         }}
+        onClose={() => setDialog(null)}
+      />
+    ) : null}
+    {dialog?.type === "preview-post" ? (
+      <PostPreviewModal
+        post={dialog.post}
+        onSaveToPlan={postActions.onSaveToPlan}
+        onReport={postActions.onReport}
         onClose={() => setDialog(null)}
       />
     ) : null}
@@ -560,6 +731,6 @@ export default function App() {
         onClose={() => setDialog(null)}
       />
     ) : null}
-    {toast ? <div className="toast" role="status"><Check size={17} />{toast}</div> : null}
+    {toast ? <div className="toast" role="status" aria-live="polite"><Check size={17} aria-hidden="true" />{toast}</div> : null}
   </>;
 }

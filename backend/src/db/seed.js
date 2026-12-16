@@ -35,11 +35,11 @@ const SEED_USERS = [
 ];
 
 const SEED_TOPICS = [
-  { id: "web", name: "Công nghệ Web", short: "WEB", color: "blue", description: "Frontend, backend và những điều bạn học được khi xây dựng một website." },
-  { id: "network", name: "Lập trình mạng", short: "NET", color: "green", description: "Socket, giao thức mạng và cách các ứng dụng kết nối với nhau." },
-  { id: "database", name: "Cơ sở dữ liệu", short: "DB", color: "orange", description: "Thiết kế dữ liệu, SQL và tối ưu truy vấn qua các bài tập thực tế." },
-  { id: "oop", name: "Lập trình hướng đối tượng", short: "OOP", color: "purple", description: "Cùng tìm hiểu mô hình đối tượng, Java và các nguyên lý thiết kế." },
-  { id: "algorithm", name: "Cấu trúc dữ liệu & Giải thuật", short: "DSA", color: "pink", description: "Chia sẻ cách tư duy, lựa chọn cấu trúc dữ liệu và giải bài tập." },
+  { id: "web", name: "Công nghệ Web", short: "WEB", course_code: "IT4409", color: "blue", description: "Frontend, backend và những điều bạn học được khi xây dựng một website." },
+  { id: "network", name: "Lập trình mạng", short: "NET", course_code: "IT4060", color: "green", description: "Socket, giao thức mạng và cách các ứng dụng kết nối với nhau." },
+  { id: "database", name: "Cơ sở dữ liệu", short: "DB", course_code: "IT3090", color: "orange", description: "Thiết kế dữ liệu, SQL và tối ưu truy vấn qua các bài tập thực tế." },
+  { id: "oop", name: "Lập trình hướng đối tượng", short: "OOP", course_code: "IT3100", color: "purple", description: "Cùng tìm hiểu mô hình đối tượng, Java và các nguyên lý thiết kế." },
+  { id: "algorithm", name: "Cấu trúc dữ liệu & Giải thuật", short: "DSA", course_code: "IT3011", color: "pink", description: "Chia sẻ cách tư duy, lựa chọn cấu trúc dữ liệu và giải bài tập." },
 ];
 
 const SEED_POSTS = [
@@ -240,10 +240,10 @@ async function seedData(client, accounts, useLocalFixtures) {
 
   for (const topic of SEED_TOPICS) {
     await client.query(
-      `insert into topics (id, name, short, color, description)
-       values ($1, $2, $3, $4, $5)
-       on conflict (id) do nothing`,
-      [topic.id, topic.name, topic.short, topic.color, topic.description]
+      `insert into topics (id, name, short, course_code, color, description)
+       values ($1, $2, $3, $4, $5, $6)
+       on conflict (id) do update set course_code = excluded.course_code`,
+      [topic.id, topic.name, topic.short, topic.course_code, topic.color, topic.description]
     );
   }
 
@@ -265,7 +265,10 @@ async function seedData(client, accounts, useLocalFixtures) {
   }
 
   const now = Date.now();
-  for (const post of SEED_POSTS) {
+  const sampleYears = ["2025-2026", "2025-2026", "2024-2025", "2024-2025", "2023-2024"];
+  for (let idx = 0; idx < SEED_POSTS.length; idx++) {
+    const post = SEED_POSTS[idx];
+    const academicYear = post.academic_year || sampleYears[idx % sampleYears.length];
     const createdAt = new Date(now - post.minutes_ago * 60000).toISOString();
     const attachment = {
       name: post.attachment_name,
@@ -273,14 +276,15 @@ async function seedData(client, accounts, useLocalFixtures) {
       source: post.source_name,
     };
     await client.query(
-      `insert into posts (id, author_id, topic_id, kind, title, content, source_name, source_url, attachment, created_at, updated_at)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $10)
-       on conflict (id) do nothing`,
+      `insert into posts (id, author_id, topic_id, kind, academic_year, title, content, source_name, source_url, attachment, created_at, updated_at)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11, $11)
+       on conflict (id) do update set academic_year = excluded.academic_year`,
       [
         fixtureId(post.id),
         userIds.get(post.author_id),
         post.topic_id,
         post.kind,
+        academicYear,
         post.title,
         post.content,
         post.source_name,

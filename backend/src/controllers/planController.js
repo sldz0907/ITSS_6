@@ -12,7 +12,7 @@ async function hydratePlan(planRow) {
 
   // Kiểm tra trạng thái hiện tại của bài viết gốc để giao diện kế hoạch hiển thị an toàn nếu bài đã bị xóa hoặc ẩn
   const { rows: savedRows } = await query(
-    `select psp.id, psp.post_id, psp.title, psp.topic_id, psp.source_name, psp.source_url, psp.saved_at,
+    `select psp.id, psp.post_id, psp.title, psp.topic_id, psp.source_name, psp.source_url, psp.personal_note, psp.saved_at,
             p.title as live_title, p.source_name as live_source_name, p.source_url as live_source_url,
             p.deleted_at as post_deleted_at, p.is_hidden as post_is_hidden
        from plan_saved_posts psp
@@ -38,6 +38,7 @@ async function hydratePlan(planRow) {
       topic_id: row.topic_id || "",
       source_name: row.live_source_name || row.source_name || null,
       source_url: row.live_source_url || row.source_url || null,
+      personal_note: row.personal_note || "",
       post_status,
       saved_at: row.saved_at,
     };
@@ -284,9 +285,11 @@ export async function savePostToPlan(req, res, next) {
       throw new ApiError(409, ERROR_CODES.CONFLICT, "Bài viết này đã có trong kế hoạch học tập.");
     }
 
+    const personalNote = String(req.body?.personalNote || req.body?.personal_note || "").trim();
+
     await query(
-      `insert into plan_saved_posts (plan_id, post_id, title, topic_id, source_name, source_url)
-       values ($1, $2, $3, $4, $5, $6)`,
+      `insert into plan_saved_posts (plan_id, post_id, title, topic_id, source_name, source_url, personal_note)
+       values ($1, $2, $3, $4, $5, $6, $7)`,
       [
         plan.id,
         targetPost.id,
@@ -294,6 +297,7 @@ export async function savePostToPlan(req, res, next) {
         targetPost.topic_id || "",
         targetPost.source_name || null,
         targetPost.source_url || null,
+        personalNote,
       ]
     );
 
@@ -302,6 +306,30 @@ export async function savePostToPlan(req, res, next) {
       [plan.id]
     );
     return res.status(201).json({ plan: await hydratePlan(rows[0]) });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function updateSavedPostNote(req, res, next) {
+  try {
+    const plan = await requireOwnedPlan(req.params.id, req.user.id);
+    const postId = String(req.params.postId || "");
+    if (!isUuid(postId)) {
+      throw new ApiError(404, ERROR_CODES.NOT_FOUND, "Không tìm thấy bài viết đã lưu.");
+    }
+
+    const personalNote = String(req.body?.personalNote ?? req.body?.personal_note ?? "").trim();
+    await query(
+      "update plan_saved_posts set personal_note = $1 where plan_id = $2 and post_id = $3",
+      [personalNote, plan.id, postId]
+    );
+
+    const { rows } = await query(
+      "update plans set updated_at = now() where id = $1 returning *",
+      [plan.id]
+    );
+    return res.json({ plan: await hydratePlan(rows[0]) });
   } catch (err) {
     return next(err);
   }

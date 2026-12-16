@@ -14,6 +14,8 @@ export const postApi = {
     const query = new URLSearchParams();
     if (params.tab) query.set("tab", params.tab);
     if (params.topicId) query.set("topicId", params.topicId);
+    if (params.academicYear) query.set("academicYear", params.academicYear);
+    if (params.courseCode) query.set("courseCode", params.courseCode);
     if (params.q) query.set("q", params.q);
     if (params.hasSource) query.set("hasSource", "true");
     if (params.page) query.set("page", String(params.page));
@@ -22,6 +24,21 @@ export const postApi = {
 
     const qs = query.toString();
     return apiRequest(`/api/posts${qs ? `?${qs}` : ""}`);
+  },
+
+  async findSimilar(q, topicId = "") {
+    const query = new URLSearchParams();
+    if (q) query.set("q", q);
+    if (topicId) query.set("topicId", topicId);
+    const qs = query.toString();
+    const data = await apiRequest(`/api/posts/similar${qs ? `?${qs}` : ""}`);
+    return data.items || [];
+  },
+
+  async toggleLike(postId) {
+    return apiRequest(`/api/posts/${encodeURIComponent(postId)}/like`, {
+      method: "POST",
+    });
   },
 
   async getPostById(postId) {
