@@ -1868,3 +1868,25 @@ textarea { resize: vertical; }
 .post-body p {
   max-width: 72ch;
 }
+
+.guide-inline-link {
+  background: transparent;
+  padding: 0;
+  color: var(--primary);
+  font-weight: 600;
+  font-size: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.guide-inline-link:hover {
+  color: var(--primary-hover);
+}
+
+[data-theme="dark"] .guide-inline-link {
+  color: #60A5FA;
+}
+
+[data-theme="dark"] .guide-inline-link:hover {
+  color: #93C5FD;
+}

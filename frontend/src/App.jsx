@@ -468,11 +468,15 @@ export default function App() {
             ) : null}
             <Composer user={displayUser} onCreate={createPost} />
             {isMainFeedHome && showQuickGuide ? (
-              <div className="guide-strip" role="region" aria-label="Hướng dẫn nhanh 3 trụ cột">
+              <div className="guide-strip" role="region" aria-label="Hướng dẫn nhanh cho người mới">
                 <span className="guide-strip-text">
-                  <HelpCircle size={15} />
+                  <HelpCircle size={15} aria-hidden="true" />
                   <span>
-                    <strong>3 trụ cột:</strong> Tìm tài liệu theo mã môn &amp; năm học · Hỏi đáp gợi ý tránh trùng · Lưu vào kế hoạch kèm ghi chú
+                    <strong>Mới dùng Cùng Học?</strong> Bạn có thể{" "}
+                    <a className="guide-inline-link" href="#home/resources">tìm tài liệu theo mã môn &amp; năm học</a>,{" "}
+                    <button type="button" className="guide-inline-link" onClick={() => createPost("Câu hỏi")}>đặt câu hỏi</button>{" "}
+                    (tự gợi ý tránh trùng) hoặc{" "}
+                    <a className="guide-inline-link" href="#plans">lưu bài vào kế hoạch học tập</a> kèm ghi chú riêng.
                   </span>
                 </span>
                 <button type="button" className="icon-button" aria-label="Ẩn hướng dẫn" onClick={dismissGuide}>
