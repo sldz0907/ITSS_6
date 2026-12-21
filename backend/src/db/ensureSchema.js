@@ -56,6 +56,9 @@ export async function ensureSchema() {
         );
       }
     }
+    await client.query(
+      "update users set role = 'admin' where email = 'admin@cunghoc.edu.vn' and role <> 'admin'"
+    );
   } finally {
     client.release();
   }
