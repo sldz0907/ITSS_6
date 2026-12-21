@@ -1,6 +1,7 @@
 import "dotenv/config";
 import cors from "cors";
 import express from "express";
+import { ensureSchema } from "./db/ensureSchema.js";
 import { query } from "./db/pool.js";
 import { getJwtSecret } from "./middleware/auth.js";
 import { errorHandler } from "./middleware/errorHandler.js";
@@ -81,7 +82,16 @@ if (isMainModule) {
   getJwtSecret();
   const port = Number(process.env.PORT) || 4000;
   const app = createApp();
-  app.listen(port, () => {
-    console.log(`Backend Cùng Học A đang chạy tại http://localhost:${port}`);
-  });
+  ensureSchema()
+    .then(() => {
+      console.log("Đã đồng bộ schema PostgreSQL thành công.");
+    })
+    .catch(err => {
+      console.error("Cảnh báo: không thể tự đồng bộ schema lúc khởi động:", err?.message || err);
+    })
+    .finally(() => {
+      app.listen(port, () => {
+        console.log(`Backend Cùng Học A đang chạy tại http://localhost:${port}`);
+      });
+    });
 }
