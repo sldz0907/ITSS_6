@@ -20,6 +20,16 @@ const DEFAULT_DEMO_ACCOUNTS = [
   { email: "admin@cunghoc.edu.vn", display_name: "Minh Lộc", role: "admin", initials: "ML", color: "green" },
 ];
 
+function shouldSeedLocalAccounts() {
+  if (process.env.NODE_ENV === "production") return false;
+  try {
+    const { hostname } = new URL(process.env.DATABASE_URL || "");
+    return ["localhost", "127.0.0.1", "[::1]"].includes(hostname);
+  } catch {
+    return false;
+  }
+}
+
 export async function ensureSchema() {
   const schemaSql = fs.readFileSync(path.join(__dirname, "schema.sql"), "utf8");
   const client = await pool.connect();
@@ -35,14 +45,16 @@ export async function ensureSchema() {
         [code, id]
       );
     }
-    const defaultHash = await bcrypt.hash("123456", 10);
-    for (const acc of DEFAULT_DEMO_ACCOUNTS) {
-      await client.query(
-        `insert into users (email, password_hash, display_name, role, initials, color)
-         values ($1, $2, $3, $4, $5, $6)
-         on conflict (email) do nothing`,
-        [acc.email, defaultHash, acc.display_name, acc.role, acc.initials, acc.color]
-      );
+    if (shouldSeedLocalAccounts()) {
+      const defaultHash = await bcrypt.hash("123456", 10);
+      for (const account of DEFAULT_DEMO_ACCOUNTS) {
+        await client.query(
+          `insert into users (email, password_hash, display_name, role, initials, color)
+           values ($1, $2, $3, $4, $5, $6)
+           on conflict (email) do nothing`,
+          [account.email, defaultHash, account.display_name, account.role, account.initials, account.color]
+        );
+      }
     }
   } finally {
     client.release();
