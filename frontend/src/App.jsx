@@ -8,7 +8,7 @@ import { topicApi } from "./api/topicApi.js";
 import { Avatar, Empty, Modal, TopicMark } from "./components/UI";
 import { AuthModal } from "./components/AuthModal.jsx";
 import { ModerationView, ReportPostDialog } from "./components/Moderation.jsx";
-import { DeletePostDialog, PostDetailView, PostEditor, PostFeed, PostPreviewModal, SavePostDialog } from "./components/Posts";
+import { DeletePostDialog, PostDetailView, PostEditor, PostFeed, SavePostDialog } from "./components/Posts";
 import { DeletePlanDialog, PlanDetail, PlanEditor, PlansHome } from "./components/Plans";
 
 const GUEST_USER = { id: "", name: "Khách", initials: "?", color: "blue", role: "guest" };
@@ -249,7 +249,6 @@ export default function App() {
     onDelete: item => setDialog({ type: "delete-post", post: item }),
     onSaveToPlan: item => setDialog({ type: "save-post", post: item }),
     onReport: item => setDialog({ type: "report-post", post: item }),
-    onPreview: item => setDialog({ type: "preview-post", post: item }),
     onRequireAuth: () => setDialog({ type: "auth", mode: "signin" }),
   };
 
@@ -342,8 +341,8 @@ export default function App() {
           </button>
         </div>
         <div className="sidebar-account">
-          {currentUser ? (
-            <div className="profile-row">
+          <div className="profile-row">
+            {currentUser ? (
               <a className="profile-link" href="#home/mine" onClick={() => setMobileNavOpen(false)}>
                 <Avatar user={displayUser} small />
                 <span>
@@ -351,7 +350,17 @@ export default function App() {
                   <small>{isAdmin ? "Quản lý cộng đồng" : "Thành viên"}</small>
                 </span>
               </a>
-              <div className="profile-actions">
+            ) : (
+              <div className="profile-link">
+                <Avatar user={displayUser} small />
+                <span>
+                  <strong>Khách</strong>
+                  <small>Chế độ xem cộng đồng</small>
+                </span>
+              </div>
+            )}
+            <div className="profile-actions">
+              {currentUser ? (
                 <button
                   type="button"
                   className="icon-button notif-btn"
@@ -362,32 +371,18 @@ export default function App() {
                   <Bell size={16} />
                   {unreadCount > 0 ? <span className="notif-badge">{unreadCount > 9 ? "9+" : unreadCount}</span> : null}
                 </button>
-                <button type="button" className="icon-button" aria-label="Đăng xuất" title="Đăng xuất" onClick={() => setDialog({ type: "signout" })}>
-                  <LogOut size={16} />
-                </button>
-              </div>
-            </div>
-          ) : (
-            <div className="profile-guest">
-              <div className="profile-link">
-                <Avatar user={displayUser} small />
-                <span>
-                  <strong>Khách</strong>
-                  <small>Chế độ xem cộng đồng</small>
-                </span>
-              </div>
+              ) : null}
               <button
                 type="button"
-                className="button secondary full sidebar-auth-btn"
-                onClick={() => {
-                  setMobileNavOpen(false);
-                  setDialog({ type: "auth", mode: "signin" });
-                }}
+                className="icon-button"
+                aria-label={theme === "dark" ? "Chuyển sang giao diện sáng" : "Chuyển sang giao diện tối"}
+                title={theme === "dark" ? "Giao diện sáng" : "Giao diện tối"}
+                onClick={toggleTheme}
               >
-                <LogIn size={15} /> Đăng nhập / Đăng ký
+                {theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}
               </button>
             </div>
-          )}
+          </div>
           {currentUser && notifOpen ? (
             <div className="notif-popover" role="region" aria-label="Thông báo">
               <div className="notif-head">
@@ -429,39 +424,32 @@ export default function App() {
         <div className="side-section-heading"><h2>Môn học đang theo dõi</h2><a href="#topics" aria-label="Quản lý môn theo dõi" onClick={() => setMobileNavOpen(false)}><Plus size={16} /></a></div>
         <nav className="topic-nav">{following.map(topic => <a key={topic.id} href={`#topic/${topic.id}`} className={activeTopic?.id === topic.id ? "active" : ""} onClick={() => setMobileNavOpen(false)}><TopicMark topic={topic} small /><span>{topic.name}</span><ChevronRight size={14} /></a>)}</nav>
         {!following.length ? <p className="muted small side-empty-note">Theo dõi môn học để cá nhân hóa bảng tin.</p> : null}
-        <div className="sidebar-theme-box">
-          <button
-            type="button"
-            className="button secondary full theme-toggle-btn"
-            aria-label={theme === "dark" ? "Chuyển sang giao diện sáng" : "Chuyển sang giao diện tối"}
-            onClick={toggleTheme}
-          >
-            {theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}
-            <span>{theme === "dark" ? "Giao diện sáng" : "Giao diện tối"}</span>
-          </button>
+        <div className="sidebar-bottom-action">
+          {currentUser ? (
+            <button
+              type="button"
+              className="button secondary full sidebar-logout-btn"
+              onClick={() => setDialog({ type: "signout" })}
+            >
+              <LogOut size={15} /> Đăng xuất
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="button secondary full sidebar-auth-btn"
+              onClick={() => {
+                setMobileNavOpen(false);
+                setDialog({ type: "auth", mode: "signin" });
+              }}
+            >
+              <LogIn size={15} /> Đăng nhập / Đăng ký
+            </button>
+          )}
         </div>
         <p className="sidebar-footer">Cùng Học A · Cộng đồng học tập</p>
       </aside>
       <div className="workspace-main">
         <main id="main-content" ref={main} className="main" tabIndex={-1}>
-          {isFeed || route.page === "topics" ? (
-            <form className="main-search-bar" role="search" onSubmit={searchSubmit}>
-              <Search size={17} aria-hidden="true" />
-              <input
-                name="search"
-                type="search"
-                autoComplete="off"
-                aria-label="Tìm bài viết, mã môn và năm học"
-                value={search}
-                onChange={event => setSearch(event.target.value)}
-                placeholder="Tìm bài viết, mã môn (IT4409, WEB…), năm học…"
-                maxLength={120}
-              />
-              <button type="submit" aria-label="Tìm kiếm">
-                <ArrowRight size={16} />
-              </button>
-            </form>
-          ) : null}
           {isFeed && (route.page !== "topic" || activeTopic) ? <>
             {activeTopic ? (
               <section className="card topic-banner"><div className="topic-banner-accent" /><div className="topic-banner-body"><TopicMark topic={activeTopic} /><div><p className="eyebrow">Cộng đồng môn học</p><h1>{activeTopic.name}</h1><p>{activeTopic.description}</p></div>
@@ -493,6 +481,23 @@ export default function App() {
                 </button>
               </div>
             )}
+          <div className="search-filter-group">
+            <form className="main-search-bar" role="search" onSubmit={searchSubmit}>
+              <Search size={17} aria-hidden="true" />
+              <input
+                name="search"
+                type="search"
+                autoComplete="off"
+                aria-label="Tìm bài viết, mã môn và năm học"
+                value={search}
+                onChange={event => setSearch(event.target.value)}
+                placeholder="Tìm bài viết, mã môn (IT4409, WEB…), năm học…"
+                maxLength={120}
+              />
+              <button type="submit" aria-label="Tìm kiếm">
+                <ArrowRight size={16} />
+              </button>
+            </form>
           <div className="filter-bar">
             {!activeTopic && route.page !== "saved" ? (
               <select
@@ -532,6 +537,7 @@ export default function App() {
               </button>
             ) : null}
           </div>
+          </div>
           {route.query ? <div className="search-result"><span>Kết quả tìm kiếm cho “{route.query}”</span><a href={feedUrl(route.page, route.id, "", { topic: route.topic, docs: route.docs })}>Xóa từ khóa</a></div> : null}
           <nav className="feed-tabs" aria-label="Lọc bảng tin">{(activeTopic ? [{ href: feedUrl("topic", activeTopic.id, route.query, { docs: route.docs }), label: "Bài viết trong môn", active: true }]
             : [{ href: feedUrl("home", "", route.query, { topic: route.topic, docs: route.docs }), label: "Dành cho bạn", active: route.page === "home" && !route.id },
@@ -556,7 +562,6 @@ export default function App() {
             onDelete={postActions.onDelete}
             onSaveToPlan={postActions.onSaveToPlan}
             onReport={postActions.onReport}
-            onPreview={postActions.onPreview}
             onRequireAuth={postActions.onRequireAuth}
             emptyTitle={hasFilterActive ? "Không tìm thấy bài viết phù hợp" : route.page === "saved" ? "Chưa có bài viết đã lưu" : route.id === "mine" ? "Bạn chưa có bài viết nào" : "Cùng bắt đầu một cuộc trao đổi"}
             emptyMessage={hasFilterActive ? "Hãy thử đổi từ khóa ngắn hơn hoặc xóa bộ lọc đang áp dụng." : "Bạn có thể đăng câu hỏi hoặc khám phá thêm các môn học."}
@@ -564,6 +569,22 @@ export default function App() {
           />
         </> : null}
         {route.page === "topics" ? <><header className="page-heading"><div><p className="eyebrow">Tìm cộng đồng của bạn</p><h1>Khám phá môn học</h1><p>Theo dõi những chủ đề bạn muốn tìm hiểu.</p></div></header>
+          <form className="main-search-bar" role="search" onSubmit={searchSubmit}>
+            <Search size={17} aria-hidden="true" />
+            <input
+              name="search"
+              type="search"
+              autoComplete="off"
+              aria-label="Tìm bài viết, mã môn và năm học"
+              value={search}
+              onChange={event => setSearch(event.target.value)}
+              placeholder="Tìm bài viết, mã môn (IT4409, WEB…), năm học…"
+              maxLength={120}
+            />
+            <button type="submit" aria-label="Tìm kiếm">
+              <ArrowRight size={16} />
+            </button>
+          </form>
           <div className="topics-grid">{topicsList.map(topic => <section className="card topic-card" key={topic.id}><div className="topic-card-head"><TopicMark topic={topic} />{topic.course_code ? <span className="meta-pill mono">{topic.course_code}</span> : null}</div><h2><a href={`#topic/${topic.id}`}>{topic.name}</a></h2><p>{topic.description}</p>
             <small>{topic.post_count ?? 0} bài viết</small><button className={`button ${followedIds.includes(topic.id) ? "secondary" : ""}`} onClick={() => follow(topic.id)}>{followedIds.includes(topic.id) ? <Check size={17} /> : <Plus size={17} />}{followedIds.includes(topic.id) ? "Đang theo dõi" : "Theo dõi"}</button></section>)}</div></> : null}
         {route.page === "post" && route.id ? (
@@ -672,14 +693,6 @@ export default function App() {
           location.hash = `#plan/${saved.id}`;
           notify(isEdit ? "Đã cập nhật kế hoạch." : "Đã tạo kế hoạch học tập.");
         }}
-        onClose={() => setDialog(null)}
-      />
-    ) : null}
-    {dialog?.type === "preview-post" ? (
-      <PostPreviewModal
-        post={dialog.post}
-        onSaveToPlan={postActions.onSaveToPlan}
-        onReport={postActions.onReport}
         onClose={() => setDialog(null)}
       />
     ) : null}
