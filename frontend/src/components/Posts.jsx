@@ -6,7 +6,6 @@ import {
   BookmarkPlus,
   Calendar,
   CheckCircle2,
-  Eye,
   FileText,
   Flag,
   Lightbulb,
@@ -74,7 +73,6 @@ export function PostCard({
   onDelete,
   onSaveToPlan,
   onReport,
-  onPreview,
   onRequireAuth,
   detail = false,
 }) {
@@ -200,7 +198,7 @@ export function PostCard({
           </h2>
         ) : null}
         {qaParts.tried ? (
-          <div className="post-qa-blocks">
+          <div className={`post-qa-blocks${!detail ? " is-clamped" : ""}`}>
             <div className="post-qa-box post-qa-box--tried">
               <span className="post-qa-label">Điều đã thử</span>
               <p>{qaParts.tried}</p>
@@ -211,7 +209,7 @@ export function PostCard({
             </div>
           </div>
         ) : (
-          <p>{post.content}</p>
+          <p className={!detail ? "post-excerpt" : ""}>{post.content}</p>
         )}
         <Attachment value={post.attachment} />
       </div>
@@ -301,11 +299,6 @@ export function PostCard({
           <ThumbsUp size={17} /> {liked ? "Đã thích" : "Hữu ích"} ({likeCount})
         </button>
         {!detail ? (
-          <button type="button" onClick={() => onPreview?.(post)}>
-            <Eye size={17} /> Xem trước
-          </button>
-        ) : null}
-        {!detail ? (
           <a href={`#post/${post.id}`}>
             <MessageCircle size={17} /> Chi tiết
           </a>
@@ -329,7 +322,6 @@ export function PostFeed({
   onDelete,
   onSaveToPlan,
   onReport,
-  onPreview,
   onRequireAuth,
   emptyTitle = "Chưa có bài viết nào",
   emptyMessage = "Bạn có thể đăng bài mới hoặc khám phá thêm các môn học khác.",
@@ -461,7 +453,6 @@ export function PostFeed({
           onDelete={onDelete}
           onSaveToPlan={onSaveToPlan}
           onReport={onReport}
-          onPreview={onPreview}
           onRequireAuth={onRequireAuth}
         />
       ))}
@@ -896,7 +887,7 @@ export function PostEditor({
   );
 }
 
-function CommentSection({ postId, postAuthorId = "", currentUser, onRequireAuth }) {
+function CommentSection({ postId, postAuthorId = "", currentUser, onRequireAuth, onCountChange }) {
   const [comments, setComments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
@@ -918,7 +909,9 @@ function CommentSection({ postId, postAuthorId = "", currentUser, onRequireAuth 
     setLoadError("");
 
     commentApi.listCommentsByPost(postId).then(list => {
-      if (!cancelled) setComments(list);
+      if (!cancelled) {
+        setComments(list);
+      }
     }).catch(err => {
       if (!cancelled) {
         setLoadError(
@@ -1051,6 +1044,12 @@ function CommentSection({ postId, postAuthorId = "", currentUser, onRequireAuth 
   const canMarkAccepted = Boolean(
     currentUser && (currentUser.id === postAuthorId || currentUser.role === "admin")
   );
+
+  useEffect(() => {
+    if (!loading) {
+      onCountChange?.(comments.length);
+    }
+  }, [comments.length, loading]);
 
   useEffect(() => {
     if (!loading && location.hash.includes("focus=comments")) {
@@ -1403,6 +1402,7 @@ export function PostDetailView({
         onDelete={onDelete}
         onSaveToPlan={onSaveToPlan}
         onReport={onReport}
+        onRequireAuth={onRequireAuth}
       />
 
       <CommentSection
@@ -1410,6 +1410,13 @@ export function PostDetailView({
         postAuthorId={post.author_id}
         currentUser={currentUser}
         onRequireAuth={onRequireAuth}
+        onCountChange={count =>
+          setState(prev =>
+            prev.post && prev.post.comment_count !== count
+              ? { ...prev, post: { ...prev.post, comment_count: count } }
+              : prev
+          )
+        }
       />
     </>
   );
@@ -1543,10 +1550,55 @@ export function SavePostDialog({ post, currentUser, onSaved, onRequireAuth, onCl
     }
   }
 
+  let sourceHost = "";
+  if (post.attachment?.url) {
+    try {
+      sourceHost = new URL(post.attachment.url).hostname.replace(/^www\./, "");
+    } catch {
+      sourceHost = "";
+    }
+  }
+
   return (
     <Modal title="Lưu vào kế hoạch học tập" onClose={saving ? () => {} : onClose}>
       <div className="form-stack">
-        <p className="muted">{post.title || "Bài viết cộng đồng"}</p>
+        <div className="save-preview-card">
+          <div className="post-badges-row">
+            <span className={`post-type ${post.kind === "Câu hỏi" ? "question" : ""}`}>
+              {post.kind || "Câu hỏi"}
+            </span>
+            {post.course_code ? <span className="meta-pill mono" translate="no">{post.course_code}</span> : null}
+            {post.academic_year ? <span className="meta-pill"><Calendar size={12} /> {post.academic_year}</span> : null}
+            {post.has_accepted_answer ? (
+              <span className="meta-pill accepted">
+                <CheckCircle2 size={12} /> Có lời giải kiểm chứng
+              </span>
+            ) : null}
+          </div>
+          <strong className="save-preview-title">{post.title || "Bài viết cộng đồng"}</strong>
+          <dl className="preview-trust-grid">
+            <div>
+              <dt>Người đăng</dt>
+              <dd>{post.author_name || post.author?.name || "Thành viên"}</dd>
+            </div>
+            <div>
+              <dt>Đánh giá cộng đồng</dt>
+              <dd>{Number(post.like_count || 0)} hữu ích · {Number(post.comment_count || 0)} trả lời</dd>
+            </div>
+            <div>
+              <dt>Nguồn tài liệu</dt>
+              <dd>
+                {post.attachment?.source || post.source_name
+                  ? `${post.attachment?.source || post.source_name}${sourceHost ? ` (${sourceHost})` : ""}`
+                  : "Thảo luận cộng đồng"}
+              </dd>
+            </div>
+            <div>
+              <dt>Môn học</dt>
+              <dd>{post.topic_name || post.topic_id}</dd>
+            </div>
+          </dl>
+        </div>
         {!currentUser ? (
           <>
             <div className="notice">
@@ -1619,74 +1671,6 @@ export function SavePostDialog({ post, currentUser, onSaved, onRequireAuth, onCl
             Tạo kế hoạch mới
           </a>
         ) : null}
-      </div>
-    </Modal>
-  );
-}
-
-export function PostPreviewModal({ post, onSaveToPlan, onReport, onClose }) {
-  if (!post) return null;
-  const qaParts = splitTriedAndContent(post.content);
-
-  return (
-    <Modal title="Xem trước tài liệu & nội dung" onClose={onClose}>
-      <div className="form-stack preview-modal-body">
-        <div className="post-badges-row">
-          <span className={`post-type ${post.kind === "Câu hỏi" ? "question" : ""}`}>
-            {post.kind || "Câu hỏi"}
-          </span>
-          {post.course_code ? <span className="meta-pill mono">{post.course_code}</span> : null}
-          {post.academic_year ? <span className="meta-pill">{post.academic_year}</span> : null}
-        </div>
-        {post.title ? <h3 className="preview-title">{post.title}</h3> : null}
-        <p className="muted small">
-          Người đăng: <strong>{post.author_name || post.author?.name || "Thành viên"}</strong> ·{" "}
-          {post.topic_name || post.topic_id} · {dateLabel(post.created_at)}
-        </p>
-        {qaParts.tried ? (
-          <div className="post-qa-blocks">
-            <div className="post-qa-box post-qa-box--tried">
-              <span className="post-qa-label">Điều đã thử</span>
-              <p>{qaParts.tried}</p>
-            </div>
-            <div className="post-qa-box post-qa-box--stuck">
-              <span className="post-qa-label">Chỗ đang gặp vướng mắc</span>
-              <p>{qaParts.content}</p>
-            </div>
-          </div>
-        ) : (
-          <p className="preview-content">{post.content}</p>
-        )}
-        <Attachment value={post.attachment} />
-        <div className="button-row">
-          <button
-            type="button"
-            className="button"
-            onClick={() => {
-              onClose?.();
-              onSaveToPlan?.(post);
-            }}
-          >
-            <BookmarkPlus size={16} /> Lưu vào kế hoạch
-          </button>
-          <a
-            className="button secondary"
-            href={`#post/${post.id}`}
-            onClick={onClose}
-          >
-            Mở trang chi tiết
-          </a>
-          <button
-            type="button"
-            className="button secondary"
-            onClick={() => {
-              onClose?.();
-              onReport?.(post);
-            }}
-          >
-            <Flag size={15} /> Báo cáo
-          </button>
-        </div>
       </div>
     </Modal>
   );
